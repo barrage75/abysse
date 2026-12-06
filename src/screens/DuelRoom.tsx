@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { GameLog } from '../components/GameLog'
 import { Octo } from '../components/Octo'
-import { createDuelQuestions, type DuelEvent } from '../game/duel'
+import { createDuelQuestions, playerDuelConfig, type DuelEvent } from '../game/duel'
 import { updateZenWrongAttemptCycle, zenAttemptStatus } from '../game/zen'
 import { useLang } from '../i18n/useLang'
 import { Countdown } from './Countdown'
@@ -96,6 +96,11 @@ function Lobby({ snapshot, controller, onHome }: {
             <span>{t.duel.roomCode}</span>
             <strong>{snapshot.code}</strong>
           </div>
+          <p className="duel-question-mode-chip">
+            {snapshot.config?.questionMode === 'different'
+              ? t.duel.questionModeDifferentForEach
+              : t.duel.questionModeSameForAll}
+          </p>
           <button className="button button-secondary duel-share" onClick={() => void shareRoom()}>
             {copied ? t.duel.copied : t.duel.share}
           </button>
@@ -215,7 +220,8 @@ function Game({ snapshot, controller, onQuit }: {
   const localStart = snapshot.localStart ?? now
   const config = snapshot.config
   const ownSkips = snapshot.ownEvents.filter((event) => event.kind === 'skip').length
-  const getQuestion = createDuelQuestions(config ?? { operations: ['+'], duration: 60, seed: 1 })
+  const playerConfig = playerDuelConfig(config ?? { operations: ['+'], duration: 60, seed: 1 }, snapshot.player.id)
+  const getQuestion = createDuelQuestions(playerConfig)
   let currentQuestion = 0
   for (const event of snapshot.ownEvents) {
     if (event.kind !== 'wrong') currentQuestion += 1

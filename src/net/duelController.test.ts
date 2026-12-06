@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createDuelQuestions, type DuelConfig } from '../game/duel'
+import { createDuelQuestions, playerDuelConfig, type DuelConfig } from '../game/duel'
 import { createMemoryBus, type MemoryLatency } from './memoryBus'
 import {
   claimDuelResultRecording,
@@ -41,13 +41,13 @@ async function flush(ms = 0): Promise<void> {
   await Promise.resolve()
 }
 
-async function joinPair(latency?: MemoryLatency) {
+async function joinPair(latency?: MemoryLatency, hostConfig: DuelConfig = config) {
   const bus = createMemoryBus({ latency })
   const host = createDuelController({
     code: 'AB23',
     player: player('host', 'host'),
     transport: bus.transport('host'),
-    config,
+    config: hostConfig,
     storage: new TestStorage(),
   })
   const guest = createDuelController({
@@ -121,7 +121,26 @@ describe('Duel room setup and clock synchronization', () => {
     await guest.start()
     await flush(0)
 
-    expect(guest.snapshot().config).toEqual(hostConfig)
+    expect(guest.snapshot().config).toEqual({ ...hostConfig, questionMode: 'same' })
+  })
+
+  it('restores the question mode from the stored host configuration', async () => {
+    vi.useFakeTimers()
+    const storage = new TestStorage()
+    const storedConfig: DuelConfig = { ...config, questionMode: 'different' }
+    storage.setItem('abysse-duel:AB23:config', JSON.stringify(storedConfig))
+    const restoredConfig = JSON.parse(storage.getItem('abysse-duel:AB23:config')!) as DuelConfig
+    const host = createDuelController({
+      code: 'AB23',
+      player: player('host', 'host'),
+      transport: createMemoryBus().transport('host'),
+      config: restoredConfig,
+      storage,
+    })
+
+    await host.start()
+
+    expect(host.snapshot().config?.questionMode).toBe('different')
   })
 
   it('leaves a delayed join as soon as it resolves after the controller was left', async () => {
@@ -472,10 +491,50 @@ describe('Duel events, reconnects, and results', () => {
     const { host, guest } = await joinPair()
     const hostConfig = host.snapshot().config!
     const guestConfig = guest.snapshot().config!
-    const hostQuestion = createDuelQuestions(hostConfig)(12)
-    const guestQuestion = createDuelQuestions(guestConfig)(12)
+    const hostQuestions = createDuelQuestions(playerDuelConfig(hostConfig, host.snapshot().player.id))
+    const guestQuestions = createDuelQuestions(playerDuelConfig(guestConfig, guest.snapshot().player.id))
 
-    expect(guestQuestion).toEqual(hostQuestion)
+    expect(guestConfig.questionMode).toBe('same')
+    expect(guestQuestions(0)).toEqual(hostQuestions(0))
+    expect(guestQuestions(12)).toEqual(hostQuestions(12))
+  })
+
+  it('sends different mode to guests and replays each player’s own questions', async () => {
+    vi.useFakeTimers()
+    const { host, guest } = await joinPair(undefined, { ...config, questionMode: 'different' })
+    expect(guest.snapshot().config?.questionMode).toBe('different')
+
+    await startPair(host, guest)
+    const hostSnapshot = host.snapshot()
+    const guestSnapshot = guest.snapshot()
+    const hostQuestion = createDuelQuestions(
+      playerDuelConfig(hostSnapshot.config!, hostSnapshot.player.id),
+    )(0)
+    const guestQuestion = createDuelQuestions(
+      playerDuelConfig(guestSnapshot.config!, guestSnapshot.player.id),
+    )(0)
+
+    expect(hostQuestion.text).not.toBe(guestQuestion.text)
+    expect(host.recordEvent({
+      n: 0,
+      kind: 'correct',
+      value: String(hostQuestion.answer),
+      t: Date.now() - hostSnapshot.localStart!,
+    })).toBe(true)
+    expect(guest.recordEvent({
+      n: 0,
+      kind: 'correct',
+      value: String(guestQuestion.answer),
+      t: Date.now() - guestSnapshot.localStart!,
+    })).toBe(true)
+    await flush(0)
+
+    for (const controller of [host, guest]) {
+      const entries = controller.snapshot().ranking
+      expect(entries).toHaveLength(2)
+      expect(entries.every(({ replay }) => replay.valid)).toBe(true)
+      expect(entries.every(({ replay }) => replay.correct === 1)).toBe(true)
+    }
   })
 
   it('updates the opponent score from replayed events, not the announced finish score', async () => {
@@ -738,7 +797,7 @@ describe('Duel events, reconnects, and results', () => {
 
   it('starts a new round and clears ready state when the host requests a rematch', async () => {
     vi.useFakeTimers()
-    const { host, guest } = await joinPair()
+    const { host, guest } = await joinPair(undefined, { ...config, questionMode: 'different' })
     await startPair(host, guest)
     host.finish()
     guest.finish()
@@ -756,10 +815,15 @@ describe('Duel events, reconnects, and results', () => {
       state: 'lobby',
       round: 1,
       player: { ready: false },
-      config: { operations: config.operations, duration: config.duration },
+      config: {
+        operations: config.operations,
+        duration: config.duration,
+        questionMode: 'different',
+      },
     })
     expect(host.snapshot().config?.seed).not.toBe(firstSeed)
     expect(guest.snapshot().round).toBe(1)
     expect(guest.snapshot().state).toBe('lobby')
+    expect(guest.snapshot().config?.questionMode).toBe('different')
   })
 })

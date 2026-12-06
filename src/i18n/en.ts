@@ -133,6 +133,11 @@ const en = {
   },
   duel: {
     challenge: 'Challenge a friend',
+    questionModeLabel: 'Duel questions',
+    questionModeSame: 'Same questions',
+    questionModeDifferent: 'Different questions',
+    questionModeSameForAll: 'Same questions for everyone',
+    questionModeDifferentForEach: 'Different questions for each player',
     unavailable: 'Duel unavailable',
     unavailableHint: 'Duel unavailable',
     eyebrow: 'Duel · Time Attack',

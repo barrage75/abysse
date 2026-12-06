@@ -1,7 +1,7 @@
 # ABYSSE — Arcade Pop
 
 <p align="center">
-  <img src="docs/media/abysse.gif" alt="Démo ABYSSE : Duel en ligne à deux joueurs, du salon au podium" width="420">
+  <img src="docs/media/abysse.gif" alt="Démo ABYSSE : Duel à deux joueurs, code et compte à rebours, calculs différents avec scores en direct, victoire de Samy et historique des réponses" width="420">
 </p>
 
 Un jeu de calcul mental Arcade Pop développé par Samy avec l’aide de l’IA, à jouer en solo ou en Duel en ligne, en français ou en anglais. Choisissez parmi six thèmes de couleur ; vos parties, records et préférences restent dans votre navigateur.
@@ -20,7 +20,7 @@ Jouer en ligne : <https://abysse-one.vercel.app>
   <img src="docs/media/time-attack.webp" alt="Réglage et partie en mode Chrono libre" width="720">
 </p>
 
-<p align="center"><a href="docs/media/demo.mp4">▶ Voir la vidéo de démo complète (45 s)</a></p>
+<p align="center"><a href="docs/media/demo.mp4">▶ Voir la vidéo de démo complète (40 s)</a></p>
 
 <table>
   <tr>
@@ -44,13 +44,13 @@ Jouer en ligne : <https://abysse-one.vercel.app>
 
 [**Jouer en ligne**](https://abysse-one.vercel.app)
 
-Le Duel transforme **Chrono libre** en partie multijoueur : les mêmes calculs sont générés pour tous et le classement évolue au fil des réponses.
+Le Duel transforme **Chrono libre** en partie multijoueur : l’hôte choisit **Mêmes calculs** ou **Calculs différents**, et le classement évolue au fil des réponses.
 
 #### Comment jouer
 
-1. Ouvrez **Chrono libre**, choisissez les opérations et la durée, puis sélectionnez **Défier un ami**.
+1. Ouvrez **Chrono libre**, choisissez les opérations, la durée et le mode de calculs, puis sélectionnez **Défier un ami**.
 2. Partagez le code de salle ou le lien avec 1 à 5 amis ; chacun choisit son pseudo et appuie sur **Prêt**.
-3. Le créateur lance la manche. Après le compte à rebours **3–2–1**, chacun répond aux mêmes calculs, à son rythme.
+3. Le créateur lance la manche. Après le compte à rebours **3–2–1**, chacun répond aux calculs du mode choisi, à son rythme.
 4. Le classement se met à jour en direct ; à la fin, le podium compare les scores. Le créateur peut lancer **Rejouer**.
 
 Règles à retenir :
@@ -64,7 +64,8 @@ Règles à retenir :
 #### Comment ça fonctionne
 
 - Chaque salle utilise le canal Supabase Realtime `duel:CODE`. **Presence** indique les joueurs présents et leur état ; **Broadcast** transporte les messages de configuration, de synchronisation et de partie. Chaque joueur conserve dans `sessionStorage` un UUID stable par salle, associé à son pseudo.
-- Le créateur partage les opérations, la durée et une graine (*seed*). `createDuelQuestions` utilise **mulberry32** avec cette graine : tous les clients obtiennent les mêmes questions dans le même ordre.
+- En mode **Mêmes calculs** (par défaut), le créateur partage les opérations, la durée et une graine (*seed*) commune ; `createDuelQuestions` utilise **mulberry32** pour générer les mêmes questions dans le même ordre. En mode **Calculs différents**, la graine de chaque joueur est dérivée de la graine de salle et de son identifiant par un hachage FNV-1a 32 bits ; chacun peut ainsi vérifier les réponses par rejeu avec `replayDuel`.
+- L’équité reste comparable : opérations et distribution de difficulté identiques pour tous, mais pas les mêmes calculs en mode **Calculs différents**.
 - Chaque invité mesure son décalage d’horloge avec cinq échanges ping/pong et prend la médiane des estimations. Les clients utilisent le même `startAt` ; les pings sont réessayés tant que la synchronisation n’est pas terminée.
 - Chaque joueur diffuse ses propres événements (bonne réponse, erreur comptée ou passage). `replayDuel` reconstruit son score et son historique à partir de ces événements, au lieu de faire confiance au score annoncé. Les événements incohérents sont rejetés, un message ne peut mettre à jour que l’historique de son expéditeur, et les messages réservés à l’hôte sont filtrés.
 - Les réponses locales sont conservées dans `sessionStorage` pour la reprise après rechargement, puis synchronisées avec les autres joueurs.
@@ -202,13 +203,15 @@ Run locally with `npm install` and `npm run dev`; build with `npm run build` and
   <img src="docs/duel.gif" alt="Online Duel: readable questions, live scores, and the final podium" width="720">
 </p>
 
+<p align="center"><a href="docs/media/demo-en.mp4">▶ Watch the full demo video (40 s)</a></p>
+
 [**Play online**](https://abysse-one.vercel.app)
 
 #### How to play
 
-1. Open **Time Attack**, choose operations and a duration, then select **Challenge a friend**.
+1. Open **Time Attack**, choose operations, a duration, and a question mode, then select **Challenge a friend**.
 2. Share the room code or link with 1–5 friends. Each player chooses a name and marks themselves ready.
-3. The creator starts the round. After the **3–2–1** countdown, everyone answers the same questions at their own pace.
+3. The creator starts the round. After the **3–2–1** countdown, everyone answers questions in the selected mode at their own pace.
 4. The live ranking updates as answers arrive. The results show a podium, and the creator can choose **Play again**.
 
 Skipping costs **3 seconds**. Ties are broken by fewer wrong answers, then fewer skipped questions. A player absent for over **10 seconds** who does not return before the round ends is marked as having abandoned and ranked last. Late arrivals join the next round; the seventh player is turned away. Reloading resumes the current round and that player's saved answers. Duel results use a separate wins/ties/losses counter and never change solo Time Attack records.
@@ -216,7 +219,8 @@ Skipping costs **3 seconds**. Ties are broken by fewer wrong answers, then fewer
 #### How it works
 
 - Each match uses the Supabase Realtime channel `duel:CODE`. **Presence** tracks who is in the room; **Broadcast** carries game messages. Each player keeps a room-specific UUID in `sessionStorage` so a reload can reconnect as the same player.
-- The creator shares operations, duration, and a seed. `createDuelQuestions` uses **mulberry32** so every client generates the same questions in the same order.
+- In **Same questions** mode (the default), the creator shares operations, duration, and a common seed; `createDuelQuestions` uses **mulberry32** so every client generates the same questions in the same order. In **Different questions** mode, each player's seed is derived from the room seed and player ID with a 32-bit FNV-1a hash, so each answer can still be verified by replay with `replayDuel`.
+- Fairness is preserved: everyone has the same operations and difficulty distribution, but not the same calculations in **Different questions** mode.
 - Each guest estimates its clock offset from five ping/pong exchanges using the median estimate. All clients use the same `startAt`, and pings are retried until clock synchronization completes.
 - Players broadcast their own answer events. `replayDuel` reconstructs scores and logs instead of trusting announced scores; inconsistent events are rejected, event history can only be updated by its sender, and host-only messages are filtered.
 - Session storage preserves a player's answers for reload and reconnect. `supabase-js` is loaded only when a Duel starts, so solo play does not open a Supabase channel and remains available offline.

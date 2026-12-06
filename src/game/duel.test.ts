@@ -4,6 +4,7 @@ import {
   createDuelQuestions,
   duelRoomCode,
   newDuelSeed,
+  playerDuelConfig,
   replayDuel,
   type DuelConfig,
   type DuelEvent,
@@ -54,6 +55,54 @@ describe('Duel question generation', () => {
 
     expect(Array.from({ length: 100 }, (_, n) => first(n).text))
       .not.toEqual(Array.from({ length: 100 }, (_, n) => second(n).text))
+  })
+
+  it('uses identical player questions for same and legacy undefined modes', () => {
+    const sameConfig: DuelConfig = { ...config, questionMode: 'same' }
+    const playerIds = ['host', 'guest']
+    const modes = [config, sameConfig]
+
+    for (const modeConfig of modes) {
+      const first = playerDuelConfig(modeConfig, playerIds[0])
+      const second = playerDuelConfig(modeConfig, playerIds[1])
+
+      expect(first).toBe(modeConfig)
+      expect(second).toBe(modeConfig)
+      expect(Array.from({ length: 10 }, (_, n) => createDuelQuestions(first)(n).text))
+        .toEqual(Array.from({ length: 10 }, (_, n) => createDuelQuestions(second)(n).text))
+    }
+  })
+
+  it('derives deterministic, distinct question sequences per player', () => {
+    const differentConfig: DuelConfig = { ...config, questionMode: 'different' }
+    const hostConfig = playerDuelConfig(differentConfig, 'host')
+    const guestConfig = playerDuelConfig(differentConfig, 'guest')
+    const repeatedHostConfig = playerDuelConfig(differentConfig, 'host')
+    const hostQuestions = createDuelQuestions(hostConfig)
+    const guestQuestions = createDuelQuestions(guestConfig)
+    const repeatedHostQuestions = createDuelQuestions(repeatedHostConfig)
+
+    expect(hostConfig.seed).not.toBe(guestConfig.seed)
+    expect(Array.from({ length: 10 }, (_, n) => hostQuestions(n).text))
+      .not.toEqual(Array.from({ length: 10 }, (_, n) => guestQuestions(n).text))
+    expect(Array.from({ length: 10 }, (_, n) => hostQuestions(n).text))
+      .toEqual(Array.from({ length: 10 }, (_, n) => repeatedHostQuestions(n).text))
+  })
+
+  it('replays a player history only against that player’s derived questions', () => {
+    const differentConfig: DuelConfig = { ...config, questionMode: 'different' }
+    const hostConfig = playerDuelConfig(differentConfig, 'host')
+    const guestConfig = playerDuelConfig(differentConfig, 'guest')
+    const hostQuestions = createDuelQuestions(hostConfig)
+    const events = Array.from({ length: 10 }, (_, n) => ({
+      n,
+      kind: 'correct' as const,
+      value: String(hostQuestions(n).answer),
+      t: n * 1000,
+    }))
+
+    expect(replayDuel(hostConfig, events).valid).toBe(true)
+    expect(replayDuel(guestConfig, events).valid).toBe(false)
   })
 
   it('uses only selected operations', () => {

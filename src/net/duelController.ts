@@ -1,5 +1,6 @@
 import {
   newDuelSeed,
+  playerDuelConfig,
   replayDuel,
   type DuelConfig,
   type DuelEvent,
@@ -285,9 +286,13 @@ class DuelController implements DuelControllerApi {
     const opponentId = this.rankedPlayerIds.find((id) => id !== this.playerId)
       ?? this.players.find((player) => player.id !== this.playerId)?.id
     const opponent = opponentId ? this.playersById.get(opponentId) : undefined
-    const ownReplay = this.config ? replayDuel(this.config, this.eventsByPlayer[this.playerId] ?? this.ownEvents) : undefined
+    const ownReplay = this.config
+      ? replayDuel(playerDuelConfig(this.config, this.playerId), this.eventsByPlayer[this.playerId] ?? this.ownEvents)
+      : undefined
     const opponentEvents = opponent ? this.eventsByPlayer[opponent.id] ?? this.opponentEvents : this.opponentEvents
-    const opponentReplay = this.config ? replayDuel(this.config, opponentEvents) : undefined
+    const opponentReplay = this.config && opponent
+      ? replayDuel(playerDuelConfig(this.config, opponent.id), opponentEvents)
+      : undefined
     const rankedPlayers = this.rankedPlayerIds
       .map((id) => this.playersById.get(id))
       .filter((player): player is DuelPresence => player !== undefined)
@@ -304,7 +309,7 @@ class DuelController implements DuelControllerApi {
     const replaysByPlayer = Object.fromEntries(
       rankedPlayers.map((player) => [
         player.id,
-        replayDuel(this.config!, this.eventsByPlayer[player.id] ?? []),
+        replayDuel(playerDuelConfig(this.config!, player.id), this.eventsByPlayer[player.id] ?? []),
       ]),
     )
 
@@ -385,7 +390,7 @@ class DuelController implements DuelControllerApi {
 
   recordEvent(event: DuelEvent): boolean {
     if (this.state !== 'playing' || !this.config || !this.rankedPlayerIds.includes(this.playerId)) return false
-    const result = replayDuel(this.config, [...this.ownEvents, event])
+    const result = replayDuel(playerDuelConfig(this.config, this.playerId), [...this.ownEvents, event])
     if (!result.valid) return false
     this.ownEvents.push({ ...event })
     this.eventsByPlayer[this.playerId] = this.ownEvents
@@ -414,7 +419,7 @@ class DuelController implements DuelControllerApi {
       }
     }
     this.finishReceived.add(this.playerId)
-    const score = replayDuel(this.config, this.ownEvents).score
+    const score = replayDuel(playerDuelConfig(this.config, this.playerId), this.ownEvents).score
     this.send({ type: 'finish', round: this.round, score })
     this.state = 'waiting-finish'
     if (this.allPresentPlayersFinished()) {
@@ -593,6 +598,7 @@ class DuelController implements DuelControllerApi {
           operations: [...message.operations],
           duration: message.duration,
           seed: message.seed,
+          questionMode: message.questionMode ?? 'same',
         }
         this.saveRoundMetadata()
         this.error = undefined
@@ -762,6 +768,7 @@ class DuelController implements DuelControllerApi {
       operations: [...this.config.operations],
       duration: this.config.duration,
       seed: this.config.seed,
+      questionMode: this.config.questionMode ?? 'same',
     })
   }
 

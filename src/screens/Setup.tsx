@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import type { DuelQuestionMode } from '../game/duel'
 import { LEVELS } from '../game/levels'
 import type { Operation } from '../game/questions'
 import type { StoredGameData } from '../game/storage'
@@ -115,7 +116,7 @@ export function DailySetup({ onStart, onBack, date }: DailySetupProps) {
 
 interface ZenSetupProps {
   onStart: (config: ZenConfig) => void
-  onDuel: (config: ZenConfig) => void
+  onDuel: (config: ZenConfig & { questionMode: DuelQuestionMode }) => void
   duelAvailable: boolean
   onBack: () => void
   bestScores: StoredGameData['bestScores']
@@ -139,6 +140,7 @@ export function ZenSetup({ onStart, onDuel, duelAvailable, onBack, bestScores }:
   const { lang, t } = useLang()
   const [operations, setOperations] = useState<Operation[]>(['+', '-'])
   const [duration, setDuration] = useState<ZenDuration>(60)
+  const [questionMode, setQuestionMode] = useState<DuelQuestionMode>('same')
   const [error, setError] = useState('')
   const bestScore = bestScores[`Chrono libre:${zenComboKey({ duration, operations })}`]?.score
   const bestScoreLabel = bestScore === undefined ? '—' : bestScore.toLocaleString(localeFor(lang))
@@ -208,10 +210,31 @@ export function ZenSetup({ onStart, onDuel, duelAvailable, onBack, bestScores }:
       >
         {t.setup.timeAttackStart}
       </button>
+      <fieldset className="setup-field duel-question-mode">
+        <legend>{t.duel.questionModeLabel}</legend>
+        <div className="duration-options duel-question-options">
+          {(['same', 'different'] as const).map((mode) => (
+            <label
+              key={mode}
+              className={`duration-option duel-question-option${questionMode === mode ? ' is-selected' : ''}`}
+            >
+              <input
+                className="duel-question-radio"
+                type="radio"
+                name="duel-question-mode"
+                value={mode}
+                checked={questionMode === mode}
+                onChange={() => setQuestionMode(mode)}
+              />
+              <span>{mode === 'same' ? t.duel.questionModeSame : t.duel.questionModeDifferent}</span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
       <button
         className="button button-secondary duel-challenge"
         disabled={!duelAvailable || operations.length === 0}
-        onClick={() => onDuel({ operations, duration })}
+        onClick={() => onDuel({ operations, duration, questionMode })}
       >
         {t.duel.challenge}
       </button>

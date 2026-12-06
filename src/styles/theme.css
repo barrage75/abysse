@@ -564,6 +564,10 @@ html[data-motion='off'] .sonar-ring { animation: none; opacity: .2; }
 .duration-option { min-height: 44px; padding: 4px; border: 3px solid var(--ink); border-radius: 12px; background: var(--card); box-shadow: 0 3px 0 var(--ink); color: var(--ct); font-size: 14px; font-weight: 800; }
 .duration-option.is-selected { background: var(--ink); color: var(--card); }
 html[data-theme='nuit'] .duration-option.is-selected, html[data-theme='nuit'] .level-floor-number.is-selected { color: var(--ct); }
+.duel-question-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.duel-question-option { display: flex; min-width: 0; align-items: center; justify-content: center; gap: 7px; cursor: pointer; line-height: 1.15; text-align: center; }
+.duel-question-option:focus-within { outline: 3px solid var(--focus); outline-offset: 3px; }
+.duel-question-radio { width: 16px; height: 16px; flex: 0 0 auto; margin: 0; accent-color: var(--g); }
 .operation-toggle-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
 .operation-toggle {
   display: flex;
@@ -785,6 +789,7 @@ html[data-theme='soleil'] .question-timer:not(.is-low) div { background: var(--g
   .quit-confirm { padding: 18px 14px; }
   .review-list li { align-items: flex-start; flex-direction: column; gap: 0; }
   .review-note { text-align: left; }
+  .duel-question-option { gap: 4px; padding: 4px 3px; font-size: 12px; }
 }
 
 @media (pointer: coarse) {
@@ -797,6 +802,7 @@ html[data-theme='soleil'] .question-timer:not(.is-low) div { background: var(--g
 .duel-room-code { display: grid; gap: 4px; margin: 18px auto 10px; }
 .duel-room-code span, .duel-name-field span { color: var(--mut); font-weight: 800; }
 .duel-room-code strong { color: var(--ink); font-size: clamp(42px, 12vw, 64px); letter-spacing: .14em; }
+.duel-question-mode-chip { width: fit-content; max-width: 100%; margin: 6px auto 10px; padding: 5px 10px; border: 2px solid var(--ink); border-radius: 999px; background: var(--soft); color: var(--ct); font-size: 12px; font-weight: 800; line-height: 1.2; text-align: center; }
 .duel-share, .duel-ready, .duel-start, .duel-challenge { min-height: 48px; margin: 8px 0; }
 .duel-name-field { display: grid; gap: 6px; margin: 18px auto; max-width: 360px; text-align: left; }
 .duel-name-field input { width: 100%; min-height: 48px; padding: 8px 12px; border: 3px solid var(--ink); border-radius: 14px; background: var(--card); color: var(--ct); font: inherit; }
