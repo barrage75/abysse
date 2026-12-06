@@ -1,7 +1,7 @@
 # ABYSSE — Arcade Pop
 
 <p align="center">
-  <img src="docs/media/abysse.gif" alt="Démo ABYSSE : accueil sonar, modes solo, Duel en ligne et podium" width="420">
+  <img src="docs/media/abysse.gif" alt="Démo ABYSSE : Duel en ligne à deux joueurs, du salon au podium" width="420">
 </p>
 
 Un jeu de calcul mental Arcade Pop développé par Samy avec l’aide de l’IA, à jouer en solo ou en Duel en ligne, en français ou en anglais. Choisissez parmi six thèmes de couleur ; vos parties, records et préférences restent dans votre navigateur.
