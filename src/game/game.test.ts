@@ -134,6 +134,10 @@ describe('level scoring', () => {
     expect(scoreCorrectAnswer(seconds)).toEqual({ points, label })
   })
 
+  it('does not award a speed bonus for negative elapsed time', () => {
+    expect(scoreCorrectAnswer(-0.001)).toEqual({ points: 50, label: 'Normal' })
+  })
+
   it('levels up on every tenth correct answer, up to level six', () => {
     expect(progressAfterCorrectAnswer({ correctAnswers: 8, level: 1, leveledUp: false }))
       .toEqual({ correctAnswers: 9, level: 1, leveledUp: false })

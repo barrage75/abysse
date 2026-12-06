@@ -190,6 +190,30 @@ describe('Duel room setup and clock synchronization', () => {
     expect(host.snapshot().players.some(({ id }) => id === 'guest')).toBe(false)
   })
 
+  it('releases the transport when joining fails', async () => {
+    vi.useFakeTimers()
+    const base = createMemoryBus().transport('host')
+    const leave = vi.fn(() => base.leave())
+    const transport = {
+      ...base,
+      join: async () => {
+        throw new Error('connection failed')
+      },
+      leave,
+    }
+    const controller = createDuelController({
+      code: 'AB23',
+      player: player('host', 'host'),
+      transport,
+      config,
+    })
+
+    await controller.start()
+
+    expect(controller.snapshot()).toMatchObject({ state: 'invalid', error: 'connection failed' })
+    expect(leave).toHaveBeenCalledOnce()
+  })
+
   it('marks the seventh player full and leaves the room', async () => {
     vi.useFakeTimers()
     const bus = createMemoryBus()
@@ -479,9 +503,28 @@ describe('Duel room setup and clock synchronization', () => {
     })
     await controller.start()
 
-    await flush(8000)
+    await flush(7999)
+    expect(controller.snapshot()).toMatchObject({ state: 'connecting' })
+
+    await flush(1)
 
     expect(controller.snapshot()).toMatchObject({ state: 'invalid', error: 'host-not-found' })
+  })
+
+  it('reports when the host leaves a lobby and prevents a guest from starting alone', async () => {
+    vi.useFakeTimers()
+    const { host, guest } = await joinPair()
+
+    await host.leave()
+    await flush(0)
+
+    expect(guest.snapshot()).toMatchObject({
+      state: 'lobby',
+      opponentPresent: false,
+      opponentLeft: true,
+    })
+    expect(guest.startGame()).toBe(false)
+    await guest.leave()
   })
 })
 
@@ -743,6 +786,45 @@ describe('Duel events, reconnects, and results', () => {
 
     expect(reloadedGuest.snapshot().ownReplay?.score).toBe(1)
     expect(host.snapshot().opponentScore).toBe(1)
+  })
+
+  it('allows a resumed player to continue after a malformed stored event is discarded', async () => {
+    vi.useFakeTimers()
+    const bus = createMemoryBus()
+    const hostStorage = new TestStorage()
+    hostStorage.setItem('abysse-duel:AB23:0', JSON.stringify([
+      { n: 0, kind: 'correct', value: '999', t: -1 },
+    ]))
+    const host = createDuelController({
+      code: 'AB23',
+      player: player('host', 'host'),
+      transport: bus.transport('host'),
+      config,
+      storage: hostStorage,
+    })
+    const guest = createDuelController({
+      code: 'AB23',
+      player: player('guest', 'guest'),
+      transport: bus.transport('guest'),
+      storage: new TestStorage(),
+    })
+
+    try {
+      await Promise.all([host.start(), guest.start()])
+      await flush(50)
+      await startPair(host, guest)
+      const question = createDuelQuestions(config)(0)
+
+      expect(host.recordEvent({
+        n: 0,
+        kind: 'correct',
+        value: String(question.answer),
+        t: Date.now() - host.snapshot().localStart!,
+      })).toBe(true)
+    } finally {
+      await host.leave()
+      await guest.leave()
+    }
   })
 
   it('shows results as soon as every present player has finished', async () => {
