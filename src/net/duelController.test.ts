@@ -240,6 +240,63 @@ describe('Duel room setup and clock synchronization', () => {
     expect(controllers[0].snapshot().players.map(({ slot }) => slot)).toEqual([0, 1, 2, 3, 4, 5])
   })
 
+  it('stops sending after the seventh player is rejected and leaves once', async () => {
+    vi.useFakeTimers()
+    const bus = createMemoryBus()
+    const controllers = Array.from({ length: 6 }, (_, index) => {
+      const id = `player-${index}`
+      return createDuelController({
+        code: 'AB23',
+        player: player(id, index === 0 ? 'host' : 'guest', index + 1),
+        transport: bus.transport(id),
+        ...(index === 0 ? { config } : {}),
+      })
+    })
+    const baseTransport = bus.transport('player-6')
+    const sent: DuelMessage[] = []
+    const leave = vi.fn(async () => baseTransport.leave())
+    let notifyPresence: ((players: DuelPresence[]) => void) | undefined
+    const transport: DuelTransport = {
+      join: (presence) => baseTransport.join(presence),
+      send: (message) => {
+        sent.push(message)
+        baseTransport.send(message)
+      },
+      onMessage: (listener) => baseTransport.onMessage(listener),
+      onPresence: (listener) => {
+        notifyPresence = listener
+        return baseTransport.onPresence(listener)
+      },
+      onError: (listener) => baseTransport.onError(listener),
+      updatePresence: (presence) => baseTransport.updatePresence(presence),
+      leave,
+    }
+    const seventh = createDuelController({
+      code: 'AB23',
+      player: player('player-6', 'guest', 7),
+      transport,
+    })
+
+    try {
+      await Promise.all(controllers.map((controller) => controller.start()))
+      await flush(0)
+      await seventh.start()
+      await flush(0)
+
+      expect(seventh.snapshot()).toMatchObject({ state: 'full', error: 'room-full' })
+      expect(leave).toHaveBeenCalledOnce()
+      const sendsAtRejection = sent.length
+
+      notifyPresence?.(controllers[0].snapshot().players)
+      await flush(10_000)
+
+      expect(sent).toHaveLength(sendsAtRejection)
+      expect(leave).toHaveBeenCalledOnce()
+    } finally {
+      await Promise.all([...controllers, seventh].map((controller) => controller.leave()))
+    }
+  })
+
   it('deduplicates presence metas before building player and ranking lists', async () => {
     vi.useFakeTimers()
     const bus = createMemoryBus()
