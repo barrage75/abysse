@@ -144,6 +144,22 @@ export function isValidDuelCode(code: string): boolean {
   return ROOM_CODE_PATTERN.test(code)
 }
 
+export function claimDuelResultRecording(
+  code: string,
+  round: number,
+  storage = getStorage(),
+): boolean {
+  if (!storage) return true
+  const key = `abysse-duel:${code.toUpperCase()}:${round}:result-recorded`
+  try {
+    if (storage.getItem(key) === '1') return false
+    storage.setItem(key, '1')
+    return true
+  } catch {
+    return true
+  }
+}
+
 export function createDuelController(options: DuelControllerOptions): DuelControllerApi {
   const controller = new DuelController(options)
   return controller

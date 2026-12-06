@@ -6,7 +6,7 @@ import { updateZenWrongAttemptCycle, zenAttemptStatus } from '../game/zen'
 import { useLang } from '../i18n/useLang'
 import { Countdown } from './Countdown'
 import { ZenGame } from './ZenGame'
-import type { DuelControllerApi, DuelSnapshot } from '../net/duelController'
+import { claimDuelResultRecording, type DuelControllerApi, type DuelSnapshot } from '../net/duelController'
 import type { Fx, GameSession } from './types'
 
 interface DuelRoomProps {
@@ -376,7 +376,7 @@ function Results({ snapshot, controller, onHome }: {
 export function DuelRoom({ controller, onHome, onResult }: DuelRoomProps) {
   const [snapshot, setSnapshot] = useState(() => controller.snapshot())
   const [now, setNow] = useState(0)
-  const recordedRound = useRef(-1)
+  const recordedRound = useRef('')
   const { t } = useLang()
 
   useEffect(() => {
@@ -394,8 +394,10 @@ export function DuelRoom({ controller, onHome, onResult }: DuelRoomProps) {
   }, [snapshot.state])
 
   useEffect(() => {
-    if (snapshot.state !== 'results' || recordedRound.current === snapshot.round) return
-    recordedRound.current = snapshot.round
+    const key = `${snapshot.code}:${snapshot.round}`
+    if (snapshot.state !== 'results' || recordedRound.current === key) return
+    recordedRound.current = key
+    if (!claimDuelResultRecording(snapshot.code, snapshot.round)) return
     onResult(snapshot.winner === 'tie' ? 'tie' : snapshot.winner === 'self' ? 'win' : 'loss', snapshot.round)
   }, [snapshot, onResult])
 

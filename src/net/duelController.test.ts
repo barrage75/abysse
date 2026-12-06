@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createDuelQuestions, type DuelConfig } from '../game/duel'
 import { createMemoryBus, type MemoryLatency } from './memoryBus'
 import {
+  claimDuelResultRecording,
   createDuelController,
   isValidDuelCode,
   type DuelControllerApi,
@@ -70,6 +71,17 @@ async function startPair(host: DuelControllerApi, guest: DuelControllerApi): Pro
 
 afterEach(() => {
   vi.useRealTimers()
+})
+
+describe('Duel result recording', () => {
+  it('claims the result only once per room and round in session storage', () => {
+    const storage = new TestStorage()
+
+    expect(claimDuelResultRecording('AB23', 0, storage)).toBe(true)
+    expect(claimDuelResultRecording('AB23', 0, storage)).toBe(false)
+    expect(claimDuelResultRecording('AB23', 1, storage)).toBe(true)
+    expect(claimDuelResultRecording('CD45', 0, storage)).toBe(true)
+  })
 })
 
 describe('Duel room setup and clock synchronization', () => {
