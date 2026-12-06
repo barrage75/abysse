@@ -56,6 +56,30 @@ export function isDuelPresence(value: unknown): value is DuelPresence {
       || (Number.isInteger(presence.slot) && Number(presence.slot) >= 0 && Number(presence.slot) < 6))
 }
 
+export function isDuelEvent(value: unknown): value is DuelEvent {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
+  const event = value as Record<string, unknown>
+  return typeof event.n === 'number'
+    && Number.isInteger(event.n)
+    && event.n >= 0
+    && (event.kind === 'correct' || event.kind === 'wrong' || event.kind === 'skip')
+    && (event.value === undefined || typeof event.value === 'string')
+    && typeof event.t === 'number'
+    && Number.isFinite(event.t)
+    && event.t >= 0
+}
+
+function isEventHistories(value: unknown): value is Record<string, DuelEvent[]> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
+  const histories = value as Record<string, unknown>
+  const entries = Object.entries(histories)
+  return entries.length <= 6
+    && entries.every(([id, events]) => id.length > 0
+      && Array.isArray(events)
+      && events.length <= 2000
+      && events.every(isDuelEvent))
+}
+
 export function isDuelMessage(value: unknown): value is DuelMessage {
   if (typeof value !== 'object' || value === null) return false
   const message = value as Record<string, unknown>
@@ -67,7 +91,7 @@ export function isDuelMessage(value: unknown): value is DuelMessage {
     case 'hello':
       return true
     case 'sync-request':
-      return typeof message.eventsByPlayer === 'object' && message.eventsByPlayer !== null
+      return isEventHistories(message.eventsByPlayer)
     case 'config':
       return Array.isArray(message.operations)
         && message.operations.every((operation) => ['+', '-', '×', '÷'].includes(String(operation)))
@@ -88,14 +112,7 @@ export function isDuelMessage(value: unknown): value is DuelMessage {
         && Array.isArray(message.playerIds)
         && message.playerIds.every((id) => typeof id === 'string')
     case 'event': {
-      const event = message.event as Record<string, unknown> | undefined
-      return typeof event === 'object' && event !== null
-        && typeof event.n === 'number'
-        && Number.isInteger(event.n)
-        && event.n >= 0
-        && (event.kind === 'correct' || event.kind === 'wrong' || event.kind === 'skip')
-        && (event.value === undefined || typeof event.value === 'string')
-        && typeof event.t === 'number'
+      return isDuelEvent(message.event)
     }
     case 'finish':
       return typeof message.score === 'number' && Number.isFinite(message.score)
@@ -106,7 +123,7 @@ export function isDuelMessage(value: unknown): value is DuelMessage {
     case 'forfeit':
       return typeof message.missingPlayerId === 'string'
     case 'sync':
-      return typeof message.eventsByPlayer === 'object' && message.eventsByPlayer !== null
+      return isEventHistories(message.eventsByPlayer)
     default:
       return false
   }

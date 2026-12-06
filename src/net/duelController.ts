@@ -5,7 +5,7 @@ import {
   type DuelEvent,
   type DuelReplay,
 } from '../game/duel'
-import type { DuelMessage, DuelPresence, DuelTransport } from './duelTransport'
+import { isDuelMessage, type DuelMessage, type DuelPresence, type DuelTransport } from './duelTransport'
 import { isDuelPresence } from './duelTransport'
 import { rankDuelPlayers } from './ranking'
 
@@ -522,7 +522,14 @@ class DuelController implements DuelControllerApi {
   }
 
   private handleMessage(message: DuelMessage): void {
-    const sender = this.playersById.get(message.playerId)
+    if (!isDuelMessage(message)) return
+    if (this.state === 'full' || this.state === 'invalid') return
+    const sender = this.players.find((player) => player.id === message.playerId)
+    const hostOnlyMessage = message.type === 'config'
+      || message.type === 'start'
+      || message.type === 'rematch'
+      || message.type === 'pong'
+    if (hostOnlyMessage && !this.isAuthoritativeHost(message.playerId)) return
     if (message.type === 'rematch' && message.round === this.round && sender?.role === 'host') {
       this.applyRematch(message.seed)
       return
@@ -582,7 +589,7 @@ class DuelController implements DuelControllerApi {
         this.requestSync()
         break
       case 'event':
-        if (!this.rankedPlayerIds.includes(message.playerId) || message.playerId === this.playerId) break
+        if (!sender || !this.rankedPlayerIds.includes(message.playerId) || message.playerId === this.playerId) break
         this.eventsByPlayer[message.playerId] = mergeEvents(
           this.eventsByPlayer[message.playerId] ?? [],
           [message.event],
@@ -607,9 +614,14 @@ class DuelController implements DuelControllerApi {
         }
         break
       case 'sync-request':
-        for (const [id, events] of Object.entries(message.eventsByPlayer)) {
-          if (!this.rankedPlayerIds.includes(id)) continue
-          this.eventsByPlayer[id] = mergeEvents(this.eventsByPlayer[id] ?? [], events)
+        if (sender && this.rankedPlayerIds.includes(message.playerId)) {
+          const events = message.eventsByPlayer[message.playerId]
+          if (events) {
+            this.eventsByPlayer[message.playerId] = mergeEvents(
+              this.eventsByPlayer[message.playerId] ?? [],
+              events,
+            )
+          }
         }
         this.ownEvents = this.eventsByPlayer[this.playerId] ?? this.ownEvents
         this.send({
@@ -619,9 +631,14 @@ class DuelController implements DuelControllerApi {
         })
         break
       case 'sync':
-        for (const [id, events] of Object.entries(message.eventsByPlayer)) {
-          if (!this.rankedPlayerIds.includes(id)) continue
-          this.eventsByPlayer[id] = mergeEvents(this.eventsByPlayer[id] ?? [], events)
+        if (sender && this.rankedPlayerIds.includes(message.playerId)) {
+          const events = message.eventsByPlayer[message.playerId]
+          if (events) {
+            this.eventsByPlayer[message.playerId] = mergeEvents(
+              this.eventsByPlayer[message.playerId] ?? [],
+              events,
+            )
+          }
         }
         this.ownEvents = this.eventsByPlayer[this.playerId] ?? this.ownEvents
         this.opponentEvents = this.eventsByPlayer[
@@ -672,6 +689,17 @@ class DuelController implements DuelControllerApi {
       duration: this.config.duration,
       seed: this.config.seed,
     })
+  }
+
+  private isAuthoritativeHost(playerId: string): boolean {
+    return this.authoritativeHost()?.id === playerId
+  }
+
+  private authoritativeHost(): DuelPresence | undefined {
+    const host = this.players
+      .filter((player) => player.role === 'host')
+      .sort((a, b) => a.joinedAt - b.joinedAt || a.id.localeCompare(b.id))[0]
+    return host
   }
 
   private sendStart(): void {

@@ -7,7 +7,11 @@ import {
   type DuelControllerApi,
   type DuelSessionStorage,
 } from './duelController'
-import type { DuelPresence } from './duelTransport'
+import {
+  isDuelMessage,
+  type DuelMessage,
+  type DuelPresence,
+} from './duelTransport'
 
 class TestStorage implements DuelSessionStorage {
   private readonly values = new Map<string, string>()
@@ -244,6 +248,105 @@ describe('Duel events, reconnects, and results', () => {
       scoreMismatch: true,
     })
     expect(guest.snapshot().ownReplay?.score).toBe(1)
+  })
+
+  it('ignores malformed sync histories and continues processing valid events', async () => {
+    vi.useFakeTimers()
+    const { bus, host, guest } = await joinPair()
+    await startPair(host, guest)
+    const malformed = {
+      type: 'sync',
+      round: 0,
+      playerId: 'guest',
+      eventsByPlayer: { host: [null] },
+    } as unknown as DuelMessage
+
+    expect(isDuelMessage(malformed)).toBe(false)
+    bus.transport('guest').send(malformed)
+    await flush(0)
+    expect(host.snapshot().state).toBe('playing')
+    expect(host.snapshot().eventsByPlayer.host).toEqual([])
+
+    const question = createDuelQuestions(config)(0)
+    expect(guest.recordEvent({
+      n: 0,
+      kind: 'correct',
+      value: String(question.answer),
+      t: Date.now() - guest.snapshot().localStart!,
+    })).toBe(true)
+    await flush(0)
+    expect(host.snapshot().opponentScore).toBe(1)
+  })
+
+  it('only merges sender histories and accepts control messages from the earliest host', async () => {
+    vi.useFakeTimers()
+    const bus = createMemoryBus()
+    const firstHost = createDuelController({
+      code: 'AB23',
+      player: player('first-host', 'host', 1),
+      transport: bus.transport('first-host'),
+      config,
+    })
+    const laterHost = createDuelController({
+      code: 'AB23',
+      player: player('later-host', 'host', 2),
+      transport: bus.transport('later-host'),
+      config: { ...config, seed: 999 },
+    })
+    const guest = createDuelController({
+      code: 'AB23',
+      player: player('guest', 'guest', 3),
+      transport: bus.transport('guest'),
+    })
+    await Promise.all([firstHost.start(), laterHost.start(), guest.start()])
+    await flush(50)
+    expect(guest.snapshot().config?.seed).toBe(config.seed)
+    firstHost.setReady(true)
+    laterHost.setReady(true)
+    guest.setReady(true)
+    await flush(50)
+    expect(firstHost.startGame()).toBe(true)
+    await flush(4010)
+
+    const question = createDuelQuestions(config)(0)
+    bus.transport('later-host').send({
+      type: 'sync',
+      round: 0,
+      playerId: 'later-host',
+      eventsByPlayer: {
+        'first-host': [{ n: 0, kind: 'correct', value: String(question.answer), t: 10 }],
+        'later-host': [],
+      },
+    })
+    bus.transport('later-host').send({
+      type: 'config',
+      round: 0,
+      playerId: 'later-host',
+      operations: ['×'],
+      duration: 60,
+      seed: 77,
+    })
+    bus.transport('later-host').send({
+      type: 'start',
+      round: 0,
+      playerId: 'later-host',
+      startAt: Date.now() + 1000,
+      playerIds: ['first-host', 'guest'],
+    })
+    bus.transport('later-host').send({
+      type: 'rematch',
+      round: 0,
+      playerId: 'later-host',
+      seed: 88,
+    })
+    await flush(0)
+
+    expect(guest.snapshot()).toMatchObject({
+      state: 'playing',
+      round: 0,
+      config: { seed: config.seed },
+      eventsByPlayer: { 'first-host': [] },
+    })
   })
 
   it('keeps the same three-player ranking on every client', async () => {
