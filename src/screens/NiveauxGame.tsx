@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { NumericKeypad, useIsTouch } from '../components/NumericKeypad'
+import { sanitizeAnswerInput } from '../game/input'
 import { Octo } from '../components/Octo'
 import { useLang } from '../i18n/useLang'
 import { levelName, localeFor, modeLabel } from '../i18n/helpers'
@@ -112,7 +113,7 @@ export function NiveauxGame({
             id="answer"
             ref={inputRef}
             value={answer}
-            onChange={(event) => onAnswerChange(event.target.value.replace(/\D/g, ''))}
+            onChange={(event) => onAnswerChange(sanitizeAnswerInput(event.target.value))}
             inputMode={isTouch ? 'none' : 'numeric'}
             autoComplete="off"
             aria-describedby="answer-feedback"

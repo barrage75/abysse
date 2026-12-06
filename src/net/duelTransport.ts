@@ -48,6 +48,7 @@ export function isDuelPresence(value: unknown): value is DuelPresence {
   if (typeof value !== 'object' || value === null) return false
   const presence = value as Record<string, unknown>
   return typeof presence.id === 'string'
+    && presence.id.trim().length > 0
     && typeof presence.name === 'string'
     && (presence.role === 'host' || presence.role === 'guest')
     && typeof presence.ready === 'boolean'
@@ -61,6 +62,7 @@ export function isDuelEvent(value: unknown): value is DuelEvent {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
   const event = value as Record<string, unknown>
   return typeof event.n === 'number'
+    && Number.isFinite(event.n)
     && Number.isInteger(event.n)
     && event.n >= 0
     && (event.kind === 'correct' || event.kind === 'wrong' || event.kind === 'skip')
@@ -68,6 +70,8 @@ export function isDuelEvent(value: unknown): value is DuelEvent {
     && typeof event.t === 'number'
     && Number.isFinite(event.t)
     && event.t >= 0
+    && (event.kind === 'skip'
+      || (typeof event.value === 'string' && event.value.trim().length > 0))
 }
 
 function isEventHistories(value: unknown): value is Record<string, DuelEvent[]> {
@@ -84,10 +88,13 @@ function isEventHistories(value: unknown): value is Record<string, DuelEvent[]> 
 export function isDuelMessage(value: unknown): value is DuelMessage {
   if (typeof value !== 'object' || value === null) return false
   const message = value as Record<string, unknown>
-  if (typeof message.round !== 'number' || !Number.isInteger(message.round) || message.round < 0) {
+  if (typeof message.round !== 'number'
+    || !Number.isFinite(message.round)
+    || !Number.isInteger(message.round)
+    || message.round < 0) {
     return false
   }
-  if (typeof message.playerId !== 'string') return false
+  if (typeof message.playerId !== 'string' || message.playerId.trim().length === 0) return false
   switch (message.type) {
     case 'hello':
       return true
@@ -95,10 +102,12 @@ export function isDuelMessage(value: unknown): value is DuelMessage {
       return isEventHistories(message.eventsByPlayer)
     case 'config':
       return Array.isArray(message.operations)
+        && message.operations.length > 0
         && message.operations.every((operation) => ['+', '-', '×', '÷'].includes(String(operation)))
         && typeof message.duration === 'number'
         && [30, 60, 120, 180].some((duration) => duration === message.duration)
         && typeof message.seed === 'number'
+        && Number.isFinite(message.seed)
         && Number.isInteger(message.seed)
         && (message.questionMode === undefined
           || message.questionMode === 'same'
@@ -106,22 +115,34 @@ export function isDuelMessage(value: unknown): value is DuelMessage {
     case 'ready':
       return typeof message.ready === 'boolean'
     case 'ping':
-      return typeof message.id === 'string' && typeof message.t0 === 'number'
+      return typeof message.id === 'string'
+        && typeof message.t0 === 'number'
+        && Number.isFinite(message.t0)
     case 'pong':
       return typeof message.id === 'string'
         && typeof message.t0 === 'number'
+        && Number.isFinite(message.t0)
         && typeof message.hostNow === 'number'
+        && Number.isFinite(message.hostNow)
     case 'start':
       return typeof message.startAt === 'number'
+        && Number.isFinite(message.startAt)
         && Array.isArray(message.playerIds)
-        && message.playerIds.every((id) => typeof id === 'string')
+        && message.playerIds.length >= 2
+        && message.playerIds.length <= 6
+        && message.playerIds.every((id) => typeof id === 'string' && id.trim().length > 0)
+        && new Set(message.playerIds).size === message.playerIds.length
     case 'event': {
       return isDuelEvent(message.event)
     }
     case 'finish':
-      return typeof message.score === 'number' && Number.isFinite(message.score)
+      return typeof message.score === 'number'
+        && Number.isFinite(message.score)
+        && message.score >= 0
     case 'rematch':
-      return typeof message.seed === 'number' && Number.isInteger(message.seed)
+      return typeof message.seed === 'number'
+        && Number.isFinite(message.seed)
+        && Number.isInteger(message.seed)
     case 'rematch-ready':
       return typeof message.playerId === 'string'
     case 'forfeit':

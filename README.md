@@ -48,7 +48,7 @@ Le Duel transforme **Chrono libre** en partie multijoueur : l’hôte choisit **
 
 #### Comment jouer
 
-1. Ouvrez **Chrono libre**, choisissez les opérations, la durée et le mode de calculs, puis sélectionnez **Défier un ami**.
+1. Depuis l’accueil, touchez la bulle **Défier un ami**, choisissez les opérations, la durée et le mode de calculs, puis appuyez sur **Créer la salle**. Vos amis ouvrent le lien partagé ou saisissent le code à 4 lettres et appuient sur **Rejoindre**.
 2. Partagez le code de salle ou le lien avec 1 à 5 amis ; chacun choisit son pseudo et appuie sur **Prêt**.
 3. Le créateur lance la manche. Après le compte à rebours **3–2–1**, chacun répond aux calculs du mode choisi, à son rythme.
 4. Le classement se met à jour en direct ; à la fin, le podium compare les scores. Le créateur peut lancer **Rejouer**.
@@ -209,7 +209,7 @@ Run locally with `npm install` and `npm run dev`; build with `npm run build` and
 
 #### How to play
 
-1. Open **Time Attack**, choose operations, a duration, and a question mode, then select **Challenge a friend**.
+1. On the home screen, tap the **Challenge a friend** bubble, choose operations, duration, and a question mode, then select **Create room**. Friends can open the shared link or enter the 4-letter code and select **Join**.
 2. Share the room code or link with 1–5 friends. Each player chooses a name and marks themselves ready.
 3. The creator starts the round. After the **3–2–1** countdown, everyone answers questions in the selected mode at their own pace.
 4. The live ranking updates as answers arrive. The results show a podium, and the creator can choose **Play again**.

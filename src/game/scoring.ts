@@ -22,6 +22,7 @@ export interface ZenAnswerScore extends ZenScoreState {
 }
 
 export function scoreCorrectAnswer(seconds: number): AnswerScore {
+  if (!Number.isFinite(seconds) || seconds < 0) return { points: 50, label: 'Normal' }
   if (seconds < 3) return { points: 150, label: 'Éclair' }
   if (seconds < 6) return { points: 100, label: 'Rapide' }
   return { points: 50, label: 'Normal' }

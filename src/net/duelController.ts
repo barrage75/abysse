@@ -116,11 +116,28 @@ function readEvents(storage: DuelSessionStorage | undefined, key: string): DuelE
       && ['correct', 'wrong', 'skip'].includes((event as DuelEvent).kind)
       && typeof (event as DuelEvent).t === 'number'
       && Number.isFinite((event as DuelEvent).t)
-      && ((event as DuelEvent).value === undefined || typeof (event as DuelEvent).value === 'string')
+      && (event as DuelEvent).t >= 0
+      && ((event as DuelEvent).kind === 'skip'
+        || (typeof (event as DuelEvent).value === 'string'
+          && (event as DuelEvent).value!.trim().length > 0))
     ))
   } catch {
     return []
   }
+}
+
+function validRestoredEvents(
+  config: DuelConfig,
+  playerId: string,
+  events: DuelEvent[],
+): DuelEvent[] {
+  const playerConfig = playerDuelConfig(config, playerId)
+  const accepted: DuelEvent[] = []
+  for (const event of events) {
+    const candidate = [...accepted, event]
+    if (replayDuel(playerConfig, candidate).valid) accepted.push(event)
+  }
+  return accepted
 }
 
 function mergeEvents(current: DuelEvent[], incoming: DuelEvent[]): DuelEvent[] {
@@ -210,6 +227,8 @@ class DuelController implements DuelControllerApi {
   private joined = false
   private readonly unsubscribeTransport: Array<() => void>
   private left = false
+  private transportListenersRemoved = false
+  private transportLeavePromise?: Promise<void>
 
   constructor(options: DuelControllerOptions) {
     this.code = options.code.trim().toUpperCase()
@@ -225,43 +244,42 @@ class DuelController implements DuelControllerApi {
       this.transport.onMessage((message) => this.handleMessage(message)),
       this.transport.onPresence((players) => this.handlePresence(players)),
       this.transport.onError((error) => {
+        if (this.isTerminal()) return
+        if (this.state === 'connecting' || this.state === 'lobby') {
+          this.enterTerminal('invalid', error.message)
+          return
+        }
         this.error = error.message
-        if (this.state === 'connecting' || this.state === 'lobby') this.state = 'invalid'
         this.emit()
       }),
     ]
   }
 
   async start(): Promise<void> {
-    if (this.started || this.left) return
+    if (this.started || this.isTerminal()) return
     this.started = true
     if (!isValidDuelCode(this.code)) {
-      this.state = 'invalid'
-      this.error = 'invalid-code'
-      this.emit()
+      this.enterTerminal('invalid', 'invalid-code')
       return
     }
     this.readRoundState()
     this.state = 'connecting'
     if (this.player.role === 'guest') {
       this.hostTimeout = globalThis.setTimeout(() => {
-        if (this.players.some((player) => player.role === 'host')) return
-        this.state = 'invalid'
-        this.error = 'host-not-found'
-        void this.leaveTransport()
-        this.emit()
+        if (this.players.some((player) => player.role === 'host') || this.isTerminal()) return
+        this.enterTerminal('invalid', 'host-not-found')
       }, HOST_WAIT_MS)
     }
     try {
       await this.transport.join(this.player)
-      if (this.left) {
-        await this.transport.leave()
+      if (this.isTerminal()) {
+        await this.leaveTransport(true)
         return
       }
       this.joined = true
       const joinedState = this.snapshot().state
       if (joinedState === 'full' || joinedState === 'invalid') {
-        await this.leaveTransport()
+        await this.leaveTransport(true)
         return
       }
       if (this.player.role === 'host') {
@@ -275,10 +293,11 @@ class DuelController implements DuelControllerApi {
       }
       this.emit()
     } catch (error) {
-      if (this.left) return
-      this.state = 'invalid'
-      this.error = error instanceof Error ? error.message : 'connection-failed'
-      this.emit()
+      if (this.isTerminal()) {
+        await this.leaveTransport(true).catch(() => {})
+        return
+      }
+      this.enterTerminal('invalid', error instanceof Error ? error.message : 'connection-failed')
     }
   }
 
@@ -306,12 +325,14 @@ class DuelController implements DuelControllerApi {
     const forfeitWin = ranking.length > 1
       && ranking[0].player.id === this.playerId
       && ranking.slice(1).every((entry) => entry.forfeit)
-    const replaysByPlayer = Object.fromEntries(
-      rankedPlayers.map((player) => [
-        player.id,
-        replayDuel(playerDuelConfig(this.config!, player.id), this.eventsByPlayer[player.id] ?? []),
-      ]),
-    )
+    const replaysByPlayer = this.config
+      ? Object.fromEntries(
+        rankedPlayers.map((player) => [
+          player.id,
+          replayDuel(playerDuelConfig(this.config!, player.id), this.eventsByPlayer[player.id] ?? []),
+        ]),
+      )
+      : {}
 
     return {
       code: this.code,
@@ -360,6 +381,7 @@ class DuelController implements DuelControllerApi {
   }
 
   setName(name: string): void {
+    if (this.isTerminal()) return
     this.player = { ...this.player, name: name.slice(0, 16) }
     this.playersById.set(this.playerId, this.player)
     this.updatePresence()
@@ -402,7 +424,7 @@ class DuelController implements DuelControllerApi {
   }
 
   finish(): void {
-    if (this.finishSent || !this.config) return
+    if (this.isTerminal() || this.finishSent || !this.config) return
     this.finishSent = true
     this.clearTimeout('gameEndTimeout')
     this.clearTimeout('clockSyncTimeout')
@@ -448,16 +470,43 @@ class DuelController implements DuelControllerApi {
   }
 
   async leave(): Promise<void> {
-    this.left = true
-    this.disposeTimers()
-    this.unsubscribeTransport.forEach((unsubscribe) => unsubscribe())
+    if (!this.left) {
+      this.left = true
+      this.disposeTimers()
+      this.pendingPings.clear()
+      this.unsubscribeTransportListeners()
+    }
     await this.leaveTransport()
   }
 
-  private async leaveTransport(): Promise<void> {
-    if (!this.joined) return
+  private enterTerminal(state: 'full' | 'invalid', error: string): void {
+    if (this.isTerminal()) return
+    this.state = state
+    this.error = error
+    this.disposeTimers()
+    this.pendingPings.clear()
+    this.clockSyncHostId = undefined
+    this.unsubscribeTransportListeners()
+    void this.leaveTransport(true).catch(() => {})
+    this.emit()
+  }
+
+  private isTerminal(): boolean {
+    return this.left || this.state === 'full' || this.state === 'invalid'
+  }
+
+  private unsubscribeTransportListeners(): void {
+    if (this.transportListenersRemoved) return
+    this.transportListenersRemoved = true
+    this.unsubscribeTransport.forEach((unsubscribe) => unsubscribe())
+  }
+
+  private leaveTransport(force = false): Promise<void> {
+    if (this.transportLeavePromise) return this.transportLeavePromise
+    if (!this.joined && !force) return Promise.resolve()
     this.joined = false
-    await this.transport.leave()
+    this.transportLeavePromise = Promise.resolve().then(() => this.transport.leave())
+    return this.transportLeavePromise
   }
 
   private updatePresence(): void {
@@ -468,6 +517,7 @@ class DuelController implements DuelControllerApi {
   }
 
   private handlePresence(players: DuelPresence[]): void {
+    if (this.isTerminal()) return
     const playersById = new Map<string, DuelPresence>()
     for (const player of players) {
       if (!isDuelPresence(player)) continue
@@ -480,10 +530,7 @@ class DuelController implements DuelControllerApi {
       const accepted = sorted.slice(0, 6)
       if (!accepted.some((player) => player.id === this.playerId)) {
         this.players = accepted
-        this.state = 'full'
-        this.error = 'room-full'
-        void this.leaveTransport()
-        this.emit()
+        this.enterTerminal('full', 'room-full')
         return
       }
     }
@@ -525,11 +572,8 @@ class DuelController implements DuelControllerApi {
     if (this.player.role === 'guest' && !hasHost && this.hostTimeout === undefined
       && this.state === 'connecting') {
       this.hostTimeout = globalThis.setTimeout(() => {
-        if (this.players.some((player) => player.role === 'host')) return
-        this.state = 'invalid'
-        this.error = 'host-not-found'
-        void this.leaveTransport()
-        this.emit()
+        if (this.players.some((player) => player.role === 'host') || this.isTerminal()) return
+        this.enterTerminal('invalid', 'host-not-found')
       }, HOST_WAIT_MS)
     }
 
@@ -570,7 +614,7 @@ class DuelController implements DuelControllerApi {
 
   private handleMessage(message: DuelMessage): void {
     if (!isDuelMessage(message)) return
-    if (this.state === 'full' || this.state === 'invalid') return
+    if (this.isTerminal()) return
     const sender = this.players.find((player) => player.id === message.playerId)
     const hostOnlyMessage = message.type === 'config'
       || message.type === 'start'
@@ -600,7 +644,14 @@ class DuelController implements DuelControllerApi {
           seed: message.seed,
           questionMode: message.questionMode ?? 'same',
         }
+        this.ownEvents = validRestoredEvents(
+          this.config,
+          this.playerId,
+          this.eventsByPlayer[this.playerId] ?? this.ownEvents,
+        )
+        this.eventsByPlayer[this.playerId] = this.ownEvents
         this.saveRoundMetadata()
+        this.saveOwnEvents()
         this.error = undefined
         if (this.state !== 'in-progress' && this.state !== 'results') {
           this.state = this.startAt === undefined ? 'lobby' : this.stateForStart()
@@ -608,6 +659,7 @@ class DuelController implements DuelControllerApi {
         this.clearTimeout('hostTimeout')
         this.beginClockSyncIfHosted()
         this.restoreStartAt()
+        if (this.state === 'playing') this.scheduleGameEnd()
         this.requestSync()
         break
       case 'ready':
@@ -703,6 +755,7 @@ class DuelController implements DuelControllerApi {
   }
 
   private beginClockSyncIfHosted(): void {
+    if (this.isTerminal()) return
     const host = this.authoritativeHost()
     if (this.player.role !== 'guest'
       || !host
@@ -716,6 +769,7 @@ class DuelController implements DuelControllerApi {
   }
 
   private sendClockPing(): void {
+    if (this.isTerminal()) return
     this.pingCounter += 1
     const id = `${this.playerId}-${this.pingCounter}`
     const t0 = this.now()
@@ -727,7 +781,9 @@ class DuelController implements DuelControllerApi {
     this.clearTimeout('clockSyncTimeout')
     this.clockSyncTimeout = globalThis.setTimeout(() => {
       this.clockSyncTimeout = undefined
-      if (this.left || this.clockSyncHostId !== hostId || this.clockSyncedHostId === hostId) return
+      if (this.isTerminal()
+        || this.clockSyncHostId !== hostId
+        || this.clockSyncedHostId === hostId) return
       const now = this.now()
       for (const [id, t0] of this.pendingPings) {
         if (now - t0 > CLOCK_SYNC_PENDING_MS) this.pendingPings.delete(id)
@@ -805,7 +861,8 @@ class DuelController implements DuelControllerApi {
   }
 
   private scheduleStart(): void {
-    if (this.state === 'results'
+    if (this.isTerminal()
+      || this.state === 'results'
       || this.state === 'waiting-finish'
       || this.state === 'playing'
       || this.startAt === undefined
@@ -820,6 +877,7 @@ class DuelController implements DuelControllerApi {
     }
     this.state = 'countdown'
     this.startTimeout = globalThis.setTimeout(() => {
+      if (this.isTerminal()) return
       this.state = 'playing'
       this.scheduleGameEnd()
       this.emit()
@@ -827,11 +885,13 @@ class DuelController implements DuelControllerApi {
   }
 
   private scheduleGameEnd(): void {
-    if (this.localStart === undefined || !this.config) return
+    if (this.isTerminal() || this.localStart === undefined || !this.config) return
     this.clearTimeout('gameEndTimeout')
     const skipped = this.ownEvents.filter((event) => event.kind === 'skip').length
     const deadline = this.localStart + this.config.duration * 1000 - skipped * 3000
-    this.gameEndTimeout = globalThis.setTimeout(() => this.finish(), Math.max(0, deadline - this.now()))
+    this.gameEndTimeout = globalThis.setTimeout(() => {
+      if (!this.isTerminal()) this.finish()
+    }, Math.max(0, deadline - this.now()))
   }
 
   private stateForStart(): DuelState {
@@ -841,6 +901,7 @@ class DuelController implements DuelControllerApi {
   }
 
   private showResults(): void {
+    if (this.isTerminal()) return
     this.clearTimeout('finishTimeout')
     this.clearTimeout('gameEndTimeout')
     const presentIds = new Set(this.players.map((player) => player.id))
@@ -901,7 +962,10 @@ class DuelController implements DuelControllerApi {
     if (preferredRound !== undefined) this.round = preferredRound
     else if (Number.isInteger(storedRound) && storedRound >= 0) this.round = storedRound
     const prefix = `abysse-duel:${this.code}:${this.round}`
-    this.ownEvents = readEvents(this.storage, prefix)
+    const storedEvents = readEvents(this.storage, prefix)
+    this.ownEvents = this.config
+      ? validRestoredEvents(this.config, this.playerId, storedEvents)
+      : storedEvents
     this.eventsByPlayer[this.playerId] = this.ownEvents
     try {
       const storedPlayers = JSON.parse(this.storage?.getItem(`${prefix}:players`) ?? '[]') as unknown
@@ -1063,6 +1127,7 @@ class DuelController implements DuelControllerApi {
   }
 
   private send(message: { type: string; round: number; [key: string]: unknown }): void {
+    if (this.isTerminal()) return
     this.transport.send({ ...message, playerId: this.playerId } as DuelMessage)
   }
 }

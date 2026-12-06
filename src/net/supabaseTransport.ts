@@ -9,6 +9,27 @@ export interface SupabaseTransportOptions {
   publishableKey: string
 }
 
+let clientPromise: Promise<SupabaseClient> | undefined
+let clientIdentity: string | undefined
+
+async function getSupabaseClient(options: SupabaseTransportOptions): Promise<SupabaseClient> {
+  const identity = `${options.url}\u0000${options.publishableKey}`
+  if (clientIdentity && clientIdentity !== identity) {
+    throw new Error('Supabase client is already configured for a different project.')
+  }
+  if (!clientPromise) {
+    clientIdentity = identity
+    clientPromise = import('@supabase/supabase-js')
+      .then(({ createClient }) => createClient(options.url, options.publishableKey))
+      .catch((error: unknown) => {
+        clientPromise = undefined
+        clientIdentity = undefined
+        throw error
+      })
+  }
+  return clientPromise
+}
+
 function asError(value: unknown): Error {
   if (value instanceof Error) return value
   return new Error(typeof value === 'string' ? value : 'Supabase Realtime connection failed.')
@@ -113,8 +134,7 @@ class SupabaseDuelTransport implements DuelTransport {
 }
 
 export async function createSupabaseTransport(options: SupabaseTransportOptions): Promise<DuelTransport> {
-  const { createClient } = await import('@supabase/supabase-js')
-  const client = createClient(options.url, options.publishableKey)
+  const client = await getSupabaseClient(options)
   const channel = client.channel(`duel:${options.code}`, {
     config: {
       broadcast: { self: false },
