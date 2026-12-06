@@ -203,6 +203,8 @@ Run locally with `npm install` and `npm run dev`; build with `npm run build` and
   <img src="docs/duel.gif" alt="Online Duel: readable questions, live scores, and the final podium" width="720">
 </p>
 
+<p align="center"><a href="docs/media/demo-en.mp4">▶ Watch the full demo video (40 s)</a></p>
+
 [**Play online**](https://abysse-one.vercel.app)
 
 #### How to play
