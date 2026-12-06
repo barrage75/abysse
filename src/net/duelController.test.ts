@@ -154,6 +154,27 @@ describe('Duel room setup and clock synchronization', () => {
     expect(late.snapshot().rankedPlayerIds).toEqual(['guest', 'host'])
   })
 
+  it('keeps completed players on results when a new player joins', async () => {
+    vi.useFakeTimers()
+    const { bus, host, guest } = await joinPair()
+    await startPair(host, guest)
+    await flush(35000)
+    expect(host.snapshot().state).toBe('results')
+    expect(guest.snapshot().state).toBe('results')
+
+    const late = createDuelController({
+      code: 'AB23',
+      player: player('late', 'guest'),
+      transport: bus.transport('late'),
+    })
+    await late.start()
+    await flush(0)
+
+    expect(host.snapshot().state).toBe('results')
+    expect(guest.snapshot().state).toBe('results')
+    expect(late.snapshot()).toMatchObject({ state: 'lobby', rankedPlayerIds: [] })
+  })
+
   it('advances a new guest to the current round after a rematch', async () => {
     vi.useFakeTimers()
     const { bus, host, guest } = await joinPair()

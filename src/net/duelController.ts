@@ -554,7 +554,7 @@ class DuelController implements DuelControllerApi {
         }
         this.saveRoundMetadata()
         this.error = undefined
-        if (this.state !== 'in-progress') {
+        if (this.state !== 'in-progress' && this.state !== 'results') {
           this.state = this.startAt === undefined ? 'lobby' : this.stateForStart()
         }
         this.clearTimeout('hostTimeout')
@@ -703,7 +703,9 @@ class DuelController implements DuelControllerApi {
   }
 
   private sendStart(): void {
-    if (this.player.role !== 'host' || this.startAt === undefined) return
+    if (this.player.role !== 'host'
+      || this.startAt === undefined
+      || !['countdown', 'playing', 'waiting-finish'].includes(this.state)) return
     this.send({
       type: 'start',
       round: this.round,
@@ -722,7 +724,9 @@ class DuelController implements DuelControllerApi {
   }
 
   private scheduleStart(): void {
-    if (this.startAt === undefined || !this.rankedPlayerIds.includes(this.playerId)) return
+    if (this.state === 'results'
+      || this.startAt === undefined
+      || !this.rankedPlayerIds.includes(this.playerId)) return
     this.clearTimeout('startTimeout')
     this.localStart = this.startAt - this.offset
     const delay = this.localStart - this.now()
