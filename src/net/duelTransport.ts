@@ -1,4 +1,4 @@
-import type { DuelEvent } from '../game/duel'
+import type { DuelEvent, DuelQuestionMode } from '../game/duel'
 import type { Operation } from '../game/questions'
 import type { ZenDuration } from '../game/zen'
 
@@ -20,6 +20,7 @@ export type DuelMessage =
     operations: Operation[]
     duration: ZenDuration
     seed: number
+    questionMode?: DuelQuestionMode
   }
   | { type: 'ready'; round: number; playerId: string; ready: boolean }
   | { type: 'ping'; round: number; playerId: string; id: string; t0: number }
@@ -99,6 +100,9 @@ export function isDuelMessage(value: unknown): value is DuelMessage {
         && [30, 60, 120, 180].some((duration) => duration === message.duration)
         && typeof message.seed === 'number'
         && Number.isInteger(message.seed)
+        && (message.questionMode === undefined
+          || message.questionMode === 'same'
+          || message.questionMode === 'different')
     case 'ready':
       return typeof message.ready === 'boolean'
     case 'ping':

@@ -138,6 +138,11 @@ const fr = {
   },
   duel: {
     challenge: 'Défier un ami',
+    questionModeLabel: 'Calculs du duel',
+    questionModeSame: 'Mêmes calculs',
+    questionModeDifferent: 'Calculs différents',
+    questionModeSameForAll: 'Mêmes calculs pour tous',
+    questionModeDifferentForEach: 'Calculs différents pour chacun',
     unavailable: 'Duel indisponible',
     unavailableHint: 'Duel indisponible',
     eyebrow: 'Duel · Chrono libre',

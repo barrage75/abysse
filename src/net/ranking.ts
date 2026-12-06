@@ -1,4 +1,11 @@
-import { compareDuel, replayDuel, type DuelConfig, type DuelEvent, type DuelReplay } from '../game/duel'
+import {
+  compareDuel,
+  playerDuelConfig,
+  replayDuel,
+  type DuelConfig,
+  type DuelEvent,
+  type DuelReplay,
+} from '../game/duel'
 import type { DuelPresence } from './duelTransport'
 import type { DuelRankingEntry } from './duelController'
 
@@ -11,7 +18,7 @@ export function rankDuelPlayers(
   const forfeits = new Set(forfeitedPlayerIds)
   const ranked = players.map((player) => ({
     player,
-    replay: replayDuel(config, eventsByPlayer[player.id] ?? []),
+    replay: replayDuel(playerDuelConfig(config, player.id), eventsByPlayer[player.id] ?? []),
     forfeit: forfeits.has(player.id),
   }))
   ranked.sort((a, b) => {

@@ -16,7 +16,10 @@ import {
 
 export interface DuelConfig extends ZenConfig {
   seed: number
+  questionMode?: DuelQuestionMode
 }
+
+export type DuelQuestionMode = 'same' | 'different'
 
 export type DuelEvent = {
   n: number
@@ -33,6 +36,19 @@ export interface DuelReplay {
   wrong: number
   skipped: number
   log: QuestionLogEntry[]
+}
+
+export function playerDuelConfig(config: DuelConfig, playerId: string): DuelConfig {
+  if (config.questionMode !== 'different') return config
+
+  const input = `${config.seed}:${playerId}`
+  let seed = 0x811c9dc5
+  for (let index = 0; index < input.length; index += 1) {
+    seed ^= input.charCodeAt(index)
+    seed = Math.imul(seed, 0x01000193)
+  }
+
+  return { ...config, seed: seed >>> 0 }
 }
 
 export function createDuelQuestions(config: DuelConfig): (n: number) => Question {

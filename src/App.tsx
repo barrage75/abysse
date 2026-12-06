@@ -11,7 +11,7 @@ import { recordMissed, resolveSkipped } from './game/review'
 import { dateKey, mulberry32, type RandomSource } from './game/rng'
 import { adjustedScore, progressAfterCorrectAnswer, scoreCorrectAnswer, scoreZenAnswer } from './game/scoring'
 import { createDuelController } from './net/duelController'
-import { duelRoomCode, newDuelSeed, type DuelConfig } from './game/duel'
+import { duelRoomCode, newDuelSeed, type DuelConfig, type DuelQuestionMode } from './game/duel'
 import type { DuelPresence, DuelTransport } from './net/duelTransport'
 import { readMotionEnabled, setMotionEnabled } from './game/motion'
 import { playSound, primeSound, readSoundEnabled, setSoundEnabled } from './game/sound'
@@ -916,7 +916,7 @@ function App() {
     void Promise.resolve().then(() => launchDuel(code, role, config))
   }, [launchDuel])
 
-  function createDuel(config: ZenConfig) {
+  function createDuel(config: Pick<DuelConfig, 'operations' | 'duration'> & { questionMode: DuelQuestionMode }) {
     const code = duelRoomCode()
     void launchDuel(code, 'host', { ...config, seed: newDuelSeed() })
   }
