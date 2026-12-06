@@ -193,7 +193,8 @@ class DuelController implements DuelControllerApi {
   private opponentAnnouncedScore?: number
   private finishSent = false
   private rematchRequested = false
-  private clockSyncStarted = false
+  private clockSyncHostId?: string
+  private clockSyncedHostId?: string
   private readonly clockSamples: number[] = []
   private readonly pendingPings = new Map<string, number>()
   private pingCounter = 0
@@ -493,7 +494,14 @@ class DuelController implements DuelControllerApi {
     }
     for (const player of this.players) this.playersById.set(player.id, { ...player })
 
-    const hasHost = this.players.some((player) => player.role === 'host')
+    const hostId = this.authoritativeHost()?.id
+    if (this.player.role === 'guest' && this.clockSyncHostId !== undefined
+      && this.clockSyncHostId !== hostId) {
+      this.clockSyncHostId = undefined
+      this.clockSamples.length = 0
+      this.pendingPings.clear()
+    }
+    const hasHost = hostId !== undefined
     if (hasHost) {
       this.clearTimeout('hostTimeout')
       if (this.player.role === 'guest') this.beginClockSyncIfHosted()
@@ -678,8 +686,14 @@ class DuelController implements DuelControllerApi {
   }
 
   private beginClockSyncIfHosted(): void {
-    if (this.player.role !== 'guest' || this.clockSyncStarted) return
-    this.clockSyncStarted = true
+    const host = this.authoritativeHost()
+    if (this.player.role !== 'guest'
+      || !host
+      || this.clockSyncedHostId === host.id
+      || this.clockSyncHostId === host.id) return
+    this.clockSyncHostId = host.id
+    this.clockSamples.length = 0
+    this.pendingPings.clear()
     for (let index = 0; index < 5; index += 1) {
       this.pingCounter += 1
       const id = `${this.playerId}-${this.pingCounter}`
@@ -690,6 +704,8 @@ class DuelController implements DuelControllerApi {
   }
 
   private recordClockSample(message: Extract<DuelMessage, { type: 'pong' }>): void {
+    const hostId = this.clockSyncHostId
+    if (!hostId || message.playerId !== hostId) return
     const t0 = this.pendingPings.get(message.id)
     if (t0 === undefined || t0 !== message.t0) return
     this.pendingPings.delete(message.id)
@@ -699,6 +715,8 @@ class DuelController implements DuelControllerApi {
     if (this.clockSamples.length < 5) return
     const ordered = [...this.clockSamples].sort((a, b) => a - b)
     this.offset = ordered[Math.floor(ordered.length / 2)]
+    this.clockSyncedHostId = hostId
+    this.clockSyncHostId = undefined
     this.scheduleStart()
     this.emit()
   }
@@ -750,6 +768,8 @@ class DuelController implements DuelControllerApi {
     if (this.state === 'results'
       || this.startAt === undefined
       || !this.rankedPlayerIds.includes(this.playerId)) return
+    if (this.player.role === 'guest'
+      && this.clockSyncedHostId !== this.authoritativeHost()?.id) return
     this.clearTimeout('startTimeout')
     this.localStart = this.startAt - this.offset
     const delay = this.localStart - this.now()
@@ -777,6 +797,8 @@ class DuelController implements DuelControllerApi {
   private stateForStart(): DuelState {
     if (this.startAt === undefined) return 'lobby'
     if (!this.rankedPlayerIds.includes(this.playerId)) return 'in-progress'
+    if (this.player.role === 'guest'
+      && this.clockSyncedHostId !== this.authoritativeHost()?.id) return 'lobby'
     return this.startAt - this.offset <= this.now() ? 'playing' : 'countdown'
   }
 
@@ -810,10 +832,11 @@ class DuelController implements DuelControllerApi {
     this.missingSince.clear()
     for (const timeout of this.missingTimeouts.values()) globalThis.clearTimeout(timeout)
     this.missingTimeouts.clear()
-    this.offset = this.player.role === 'host' ? 0 : this.offset
+    this.offset = 0
     this.startAt = undefined
     this.localStart = undefined
-    this.clockSyncStarted = false
+    this.clockSyncHostId = undefined
+    this.clockSyncedHostId = undefined
     this.clockSamples.length = 0
     this.pendingPings.clear()
     this.state = 'lobby'
@@ -878,7 +901,8 @@ class DuelController implements DuelControllerApi {
     this.startAt = undefined
     this.localStart = undefined
     this.offset = 0
-    this.clockSyncStarted = false
+    this.clockSyncHostId = undefined
+    this.clockSyncedHostId = undefined
     this.clockSamples.length = 0
     this.pendingPings.clear()
     this.state = 'lobby'

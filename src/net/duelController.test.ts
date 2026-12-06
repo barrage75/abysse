@@ -277,6 +277,43 @@ describe('Duel room setup and clock synchronization', () => {
     expect(guest.snapshot().offset).toBeCloseTo(-5)
   })
 
+  it('starts clock sync when the host appears after a guest joined', async () => {
+    vi.useFakeTimers()
+    const bus = createMemoryBus({
+      latency: (_from, _to, message) => message?.type === 'ping'
+        ? 20
+        : message?.type === 'pong' ? 30 : 0,
+    })
+    const guest = createDuelController({
+      code: 'AB23',
+      player: player('guest', 'guest'),
+      transport: bus.transport('guest'),
+      storage: new TestStorage(),
+    })
+    await guest.start()
+    await flush(100)
+    expect(guest.snapshot().offset).toBe(0)
+
+    const host = createDuelController({
+      code: 'AB23',
+      player: player('host', 'host'),
+      transport: bus.transport('host'),
+      config,
+      storage: new TestStorage(),
+    })
+    await host.start()
+    await flush(100)
+    expect(guest.snapshot().offset).toBeCloseTo(-5)
+
+    host.setReady(true)
+    guest.setReady(true)
+    await flush(50)
+    expect(host.startGame()).toBe(true)
+    await flush(4010)
+    expect(Math.abs((host.snapshot().localStart ?? 0) - (guest.snapshot().localStart ?? 0)))
+      .toBeLessThanOrEqual(50)
+  })
+
   it('rejects a guest when no host arrives within eight seconds', async () => {
     vi.useFakeTimers()
     const controller = createDuelController({
