@@ -277,6 +277,91 @@ describe('Duel room setup and clock synchronization', () => {
     expect(guest.snapshot().offset).toBeCloseTo(-5)
   })
 
+  it('starts with partial clock samples and keeps syncing after a delayed start', async () => {
+    vi.useFakeTimers()
+    const { host, guest } = await joinPair((_from, _to, message) => {
+      if (message?.type === 'ping') return /-(1|2)$/.test(message.id) ? 20 : 2500
+      if (message?.type === 'pong') return /-(1|2)$/.test(message.id) ? 30 : 2500
+      return 0
+    })
+    expect(guest.snapshot().offset).toBeCloseTo(-5)
+
+    host.setReady(true)
+    guest.setReady(true)
+    await flush(50)
+    expect(host.startGame()).toBe(true)
+    await flush()
+
+    expect(guest.snapshot()).toMatchObject({ state: 'countdown', offset: -5 })
+    expect(Math.abs((host.snapshot().localStart ?? 0) - (guest.snapshot().localStart ?? 0)))
+      .toBeLessThanOrEqual(50)
+
+    await flush(4010)
+    const startBeforeLateSamples = guest.snapshot().localStart
+    expect(guest.snapshot()).toMatchObject({ state: 'playing', offset: -5 })
+
+    await flush(1000)
+    expect(guest.snapshot()).toMatchObject({ state: 'playing', offset: 0 })
+    expect(guest.snapshot().localStart).toBe(startBeforeLateSamples)
+  })
+
+  it('starts and retries sync when guest pings precede its presence at the host', async () => {
+    vi.useFakeTimers()
+    let delayGuestPresence = true
+    const bus = createMemoryBus({
+      latency: (_from, to, message) => {
+        if (!message && to === 'host' && delayGuestPresence) return 500
+        if (message?.type === 'ping') return /-(1|2|3|4|5)$/.test(message.id) ? 0 : 2500
+        if (message?.type === 'pong') return 2500
+        return 0
+      },
+    })
+    const host = createDuelController({
+      code: 'AB23',
+      player: player('host', 'host', 0),
+      transport: bus.transport('host'),
+      config,
+      storage: new TestStorage(),
+    })
+    const guest = createDuelController({
+      code: 'AB23',
+      player: player('guest', 'guest', 1),
+      transport: bus.transport('guest'),
+      storage: new TestStorage(),
+    })
+
+    await Promise.all([host.start(), guest.start()])
+    await flush(10)
+    const guestClock = guest as unknown as {
+      clockSamples: number[]
+      clockSyncedHostId?: string
+      pendingPings: Map<string, number>
+    }
+    expect(host.snapshot().players.some((entry) => entry.id === 'guest')).toBe(false)
+    expect(guestClock.pendingPings.size).toBe(5)
+    expect(guestClock.clockSamples).toHaveLength(0)
+
+    await flush(490)
+    expect(host.snapshot().players.some((entry) => entry.id === 'guest')).toBe(true)
+    delayGuestPresence = false
+    await flush(100)
+    host.setReady(true)
+    guest.setReady(true)
+    await flush()
+    expect(host.startGame()).toBe(true)
+    await flush()
+
+    expect(guest.snapshot()).toMatchObject({ state: 'countdown', startAt: expect.any(Number) })
+    expect(guestClock.clockSyncedHostId).toBeUndefined()
+    await flush(4010)
+    expect(guest.snapshot().state).toBe('playing')
+    expect(guestClock.clockSyncedHostId).toBeUndefined()
+
+    await flush(5400)
+    expect(guest.snapshot().state).toBe('playing')
+    expect(guestClock.clockSyncedHostId).toBe('host')
+  })
+
   it('starts clock sync when the host appears after a guest joined', async () => {
     vi.useFakeTimers()
     const bus = createMemoryBus({
