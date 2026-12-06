@@ -71,7 +71,6 @@ export function replayDuel(config: DuelConfig, events: readonly DuelEvent[]): Du
   let wrongAttemptsOnQuestion = 0
   let lastWrongAttempt: string | undefined
   let log: QuestionLogEntry[] = []
-  const latestAllowedTime = config.duration * 1000 + 1500
 
   function result(valid: boolean, reason?: string): DuelReplay {
     return {
@@ -89,6 +88,7 @@ export function replayDuel(config: DuelConfig, events: readonly DuelEvent[]): Du
     if (event.n !== questionNumber) return result(false, 'Event question index is not current.')
     if (!Number.isFinite(event.t) || event.t < 0) return result(false, 'Event time must be non-negative.')
     if (event.t < lastEventTime) return result(false, 'Event time must not decrease.')
+    const latestAllowedTime = config.duration * 1000 - skipped * 3000 + 1500
     if (event.t > latestAllowedTime) return result(false, 'Event is outside the duel time limit.')
     if (event.kind !== 'correct' && event.kind !== 'wrong' && event.kind !== 'skip') {
       return result(false, 'Event kind is invalid.')

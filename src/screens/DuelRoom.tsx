@@ -105,11 +105,17 @@ function Lobby({ snapshot, controller, onHome }: {
           </label>
           <div className="duel-players">
             {Array.from({ length: 6 }, (_, index) => snapshot.players[index]).map((player, index) => (
-              <article className={`duel-player-card duel-slot-${player?.slot ?? index}${player && player.id !== snapshot.player.id ? ' is-opponent' : ''}`} key={player?.id ?? `waiting-${index}`}>
-                <Octo mood={player?.ready ? 'happy' : 'sad'} />
-                <strong>{player?.name ?? t.duel.waitingPlayer}</strong>
-                <small>{player ? player.ready ? t.duel.readyStatus : t.duel.notReady : t.duel.waitingPlayer}</small>
-              </article>
+              player ? (
+                <article className={`duel-player-card duel-slot-${player.slot ?? index}${player.id !== snapshot.player.id ? ' is-opponent' : ''}`} key={player.id}>
+                  <Octo mood={player.ready ? 'happy' : 'sad'} />
+                  <strong>{player.name}</strong>
+                  <small>{player.ready ? t.duel.readyStatus : t.duel.notReady}</small>
+                </article>
+              ) : (
+                <article className={`duel-player-card duel-slot-${index} is-empty`} key={`empty-${index}`}>
+                  <span>{t.duel.emptySlot}</span>
+                </article>
+              )
             ))}
           </div>
           <button
@@ -208,6 +214,7 @@ function Game({ snapshot, controller, onQuit }: {
   const clearWrong = useRef<number | null>(null)
   const localStart = snapshot.localStart ?? now
   const config = snapshot.config
+  const ownSkips = snapshot.ownEvents.filter((event) => event.kind === 'skip').length
   const getQuestion = createDuelQuestions(config ?? { operations: ['+'], duration: 60, seed: 1 })
   let currentQuestion = 0
   for (const event of snapshot.ownEvents) {
@@ -215,7 +222,7 @@ function Game({ snapshot, controller, onQuit }: {
   }
   const question = getQuestion(currentQuestion)
   const session = makeSession(snapshot, question, now)
-  const remaining = Math.max(0, (localStart + (config?.duration ?? 60) * 1000 - now) / 1000)
+  const remaining = Math.max(0, (localStart + (config?.duration ?? 60) * 1000 - ownSkips * 3000 - now) / 1000)
   const ownRank = snapshot.ranking.find((entry) => entry.player.id === snapshot.player.id)?.rank ?? 1
   const topRanks = snapshot.ranking.slice(0, 3)
   const ownEntry = snapshot.ranking.find((entry) => entry.player.id === snapshot.player.id)

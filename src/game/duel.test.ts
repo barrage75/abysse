@@ -105,6 +105,37 @@ describe('Duel replay', () => {
     ])
   })
 
+  it('accepts events within the skip-penalized deadline', () => {
+    const second = createDuelQuestions(config)(1)
+    const result = replayDuel(config, [
+      { n: 0, kind: 'skip', t: 1000 },
+      {
+        n: 1,
+        kind: 'correct',
+        value: String(second.answer),
+        t: config.duration * 1000 - 3000 + 1500,
+      },
+    ])
+
+    expect(result).toMatchObject({ valid: true, correct: 1, skipped: 1 })
+  })
+
+  it('rejects an event beyond the deadline after a skip penalty', () => {
+    const second = createDuelQuestions(config)(1)
+    const result = replayDuel(config, [
+      { n: 0, kind: 'skip', t: 1000 },
+      {
+        n: 1,
+        kind: 'correct',
+        value: String(second.answer),
+        t: config.duration * 1000 - 3000 + 1501,
+      },
+    ])
+
+    expect(result).toMatchObject({ valid: false, skipped: 1 })
+    expect(result.reason).toContain('time limit')
+  })
+
   it('matches the solo scoring helper across speed tiers, combos, misses, and elapsed times', () => {
     const getQuestion = createDuelQuestions(config)
     const question0 = getQuestion(0)

@@ -329,20 +329,42 @@ describe('Duel events, reconnects, and results', () => {
     expect(host.snapshot().opponentScore).toBe(1)
   })
 
-  it('shows results when the opponent finishes or after the five-second wait', async () => {
+  it('shows results as soon as every present player has finished', async () => {
     vi.useFakeTimers()
     const { host, guest } = await joinPair()
     await startPair(host, guest)
     host.finish()
-    await flush(0)
-    expect(host.snapshot().state).toBe('waiting-finish')
-
-    await flush(5000)
-
-    expect(host.snapshot().state).toBe('results')
     guest.finish()
     await flush(0)
+    expect(host.snapshot().state).toBe('results')
     expect(guest.snapshot().state).toBe('results')
+  })
+
+  it('waits until five seconds after the base deadline for a missing finish', async () => {
+    vi.useFakeTimers()
+    const { host, guest } = await joinPair((_from, _to, message) => (
+      message?.type === 'finish' ? 100_000 : 0
+    ))
+    await startPair(host, guest)
+    const localStart = host.snapshot().localStart!
+    expect(host.recordEvent({ n: 0, kind: 'skip', t: 0 })).toBe(true)
+    expect(host.recordEvent({ n: 1, kind: 'skip', t: 1 })).toBe(true)
+
+    const penalizedDeadline = localStart + config.duration * 1000 - 6000
+    await flush(penalizedDeadline - Date.now())
+    expect(host.snapshot().state).toBe('waiting-finish')
+    expect(guest.snapshot().state).toBe('playing')
+
+    await flush(5000)
+    expect(host.snapshot().state).toBe('waiting-finish')
+    expect(guest.snapshot().state).toBe('playing')
+
+    await flush(1000)
+    expect(host.snapshot().state).toBe('waiting-finish')
+    expect(guest.snapshot().state).toBe('waiting-finish')
+
+    await flush(5000)
+    expect(host.snapshot().state).toBe('results')
   })
 
   it('marks a player forfeit after the opponent is absent for more than ten seconds', async () => {

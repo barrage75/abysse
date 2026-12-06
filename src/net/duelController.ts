@@ -365,6 +365,7 @@ class DuelController implements DuelControllerApi {
     this.eventsByPlayer[this.playerId] = this.ownEvents
     this.saveOwnEvents()
     this.send({ type: 'event', round: this.round, event })
+    if (event.kind === 'skip') this.scheduleGameEnd()
     this.emit()
     return true
   }
@@ -392,7 +393,11 @@ class DuelController implements DuelControllerApi {
     if (this.allPresentPlayersFinished()) {
       this.showResults()
     } else {
-      this.finishTimeout = globalThis.setTimeout(() => this.showResults(), FINISH_WAIT_MS)
+      const showResultsAt = this.roundEndAt() + FINISH_WAIT_MS
+      this.finishTimeout = globalThis.setTimeout(
+        () => this.showResults(),
+        Math.max(0, showResultsAt - this.now()),
+      )
       this.emit()
     }
   }
@@ -709,7 +714,8 @@ class DuelController implements DuelControllerApi {
   private scheduleGameEnd(): void {
     if (this.localStart === undefined || !this.config) return
     this.clearTimeout('gameEndTimeout')
-    const deadline = this.localStart + this.config.duration * 1000
+    const skipped = this.ownEvents.filter((event) => event.kind === 'skip').length
+    const deadline = this.localStart + this.config.duration * 1000 - skipped * 3000
     this.gameEndTimeout = globalThis.setTimeout(() => this.finish(), Math.max(0, deadline - this.now()))
   }
 

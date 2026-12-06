@@ -802,6 +802,8 @@ html[data-theme='soleil'] .question-timer:not(.is-low) div { background: var(--g
 .duel-name-field input { width: 100%; min-height: 48px; padding: 8px 12px; border: 3px solid var(--ink); border-radius: 14px; background: var(--card); color: var(--ct); font: inherit; }
 .duel-players { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 18px 0; }
 .duel-player-card { display: grid; justify-items: center; gap: 8px; padding: 16px 8px; border: 3px solid var(--ink); border-radius: 22px; background: var(--duel-accent); box-shadow: 0 5px 0 var(--ink); color: var(--ink); }
+.duel-player-card.is-empty { min-height: 56px; padding: 8px; border-style: dashed; background: var(--card); box-shadow: none; color: var(--ct); }
+.duel-player-card.is-empty span { font-size: 13px; font-weight: 800; white-space: nowrap; }
 .duel-slot-0 { --duel-accent: var(--a); }
 .duel-slot-1 { --duel-accent: var(--h); }
 .duel-slot-2 { --duel-accent: var(--g); }
