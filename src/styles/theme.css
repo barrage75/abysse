@@ -12,6 +12,8 @@ html[data-theme='lagon'],
   --h: #ff5d73;
   --g: #3ddc84;
   --o: #a66bff;
+  --duel: var(--o);
+  --duel-text: var(--ink);
   --timer-fill: var(--o);
   --on: #fff;
   --soft: #eef3ff;
@@ -29,6 +31,8 @@ html[data-theme='corail'],
   --h: #7b5cff;
   --g: #2ec4b6;
   --o: #7b5cff;
+  --duel: #ff8c42;
+  --duel-text: var(--ink);
   --timer-fill: var(--o);
   --on: #2a1030;
   --soft: #ffe9d6;
@@ -46,6 +50,8 @@ html[data-theme='nuit'],
   --h: #ff4fa3;
   --g: #3dffb0;
   --o: #9b7bff;
+  --duel: var(--o);
+  --duel-text: var(--ink);
   --timer-fill: var(--a);
   --on: #fff;
   --soft: #1b2256;
@@ -63,6 +69,8 @@ html[data-theme='algue'],
   --h: #ff6b6b;
   --g: #c3f75a;
   --o: #ff8fd0;
+  --duel: var(--o);
+  --duel-text: var(--ink);
   --timer-fill: var(--ink);
   --on: #fff;
   --soft: #e6faf3;
@@ -80,6 +88,8 @@ html[data-theme='bonbon'],
   --h: #ff5fa8;
   --g: #7ce38b;
   --o: #8a5cff;
+  --duel: var(--o);
+  --duel-text: #000;
   --timer-fill: var(--o);
   --on: #3a1450;
   --soft: #fff0f8;
@@ -97,6 +107,8 @@ html[data-theme='soleil'],
   --h: #e63946;
   --g: #2a9d8f;
   --o: #e63946;
+  --duel: #ffe066;
+  --duel-text: var(--ink);
   --timer-fill: var(--g);
   --on: #2b1600;
   --soft: #fff0d4;
@@ -323,7 +335,7 @@ button:focus-visible, input:focus-visible, a:focus-visible {
   width: min(100%, 330px);
   aspect-ratio: 1;
   margin: 2px auto 0;
-  --sonar-orb-size: 104px;
+  --sonar-orb-size: clamp(88px, 27.5vw, 102px);
 }
 
 .sonar-rings {
@@ -392,14 +404,16 @@ html[data-motion='off'] .sonar-ring { animation: none; opacity: .2; }
   font-weight: 800;
   text-align: center;
   line-height: 1.05;
+  transform: translate(-50%, -50%);
 }
 
-.sonar-orb:active:not(:disabled) { transform: translateY(4px); box-shadow: 0 1px 0 var(--ink); }
+.sonar-orb:active:not(:disabled) { transform: translate(-50%, calc(-50% + 4px)); box-shadow: 0 1px 0 var(--ink); }
 .sonar-orb:focus-visible { outline: 4px solid var(--on); outline-offset: 3px; }
-.sonar-orb-levels { top: 2%; left: 2%; background: var(--a); color: var(--ink); }
-.sonar-orb-chrono { top: 5%; right: 2%; background: var(--h); color: var(--ink); }
-.sonar-orb-daily { bottom: 5%; left: 5%; background: var(--g); color: var(--ink); }
-.sonar-orb-records { right: 5%; bottom: 2%; background: var(--card); color: var(--ct); }
+.sonar-orb-duel { top: calc(50% - 32.7%); left: 50%; background: var(--duel); color: var(--duel-text); }
+.sonar-orb-chrono { top: calc(50% - 10.105%); left: calc(50% + 31.099%); background: var(--h); color: var(--ink); }
+.sonar-orb-records { top: calc(50% + 26.455%); left: calc(50% + 19.22%); background: var(--card); color: var(--ct); }
+.sonar-orb-daily { top: calc(50% + 26.455%); left: calc(50% - 19.22%); background: var(--g); color: var(--ink); }
+.sonar-orb-levels { top: calc(50% - 10.105%); left: calc(50% - 31.099%); background: var(--a); color: var(--ink); }
 
 .sonar-orb-icon {
   display: grid;
@@ -568,6 +582,10 @@ html[data-theme='nuit'] .duration-option.is-selected, html[data-theme='nuit'] .l
 .duel-question-option { display: flex; min-width: 0; align-items: center; justify-content: center; gap: 7px; cursor: pointer; line-height: 1.15; text-align: center; }
 .duel-question-option:focus-within { outline: 3px solid var(--focus); outline-offset: 3px; }
 .duel-question-radio { width: 16px; height: 16px; flex: 0 0 auto; margin: 0; accent-color: var(--g); }
+.duel-join { display: grid; gap: 8px; margin: 16px 0 0; padding: 12px; border: 3px dashed var(--ink); border-radius: 16px; background: var(--soft); }
+.duel-join-label { font-weight: 800; text-align: center; }
+.duel-room-code-input { width: 100%; min-width: 0; min-height: 48px; padding: 8px 12px; border: 3px solid var(--ink); border-radius: 14px; background: var(--card); color: var(--ct); font-size: 22px; font-weight: 800; letter-spacing: .18em; text-align: center; text-transform: uppercase; }
+.duel-join .button { width: 100%; }
 .operation-toggle-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
 .operation-toggle {
   display: flex;
@@ -769,10 +787,6 @@ html[data-theme='soleil'] .question-timer:not(.is-low) div { background: var(--g
   .sonar-orb-icon svg { width: 28px; height: 28px; }
   .sonar-orb-title { font-size: 17px; }
   .sonar-orb small { font-size: 12px; }
-  .sonar-orb-levels { top: 16%; left: 16%; }
-  .sonar-orb-chrono { top: 16%; right: 16%; }
-  .sonar-orb-daily { bottom: 16%; left: 16%; }
-  .sonar-orb-records { right: 16%; bottom: 16%; }
   .game-page { padding-top: 6px; }
   .result-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
@@ -803,7 +817,7 @@ html[data-theme='soleil'] .question-timer:not(.is-low) div { background: var(--g
 .duel-room-code span, .duel-name-field span { color: var(--mut); font-weight: 800; }
 .duel-room-code strong { color: var(--ink); font-size: clamp(42px, 12vw, 64px); letter-spacing: .14em; }
 .duel-question-mode-chip { width: fit-content; max-width: 100%; margin: 6px auto 10px; padding: 5px 10px; border: 2px solid var(--ink); border-radius: 999px; background: var(--soft); color: var(--ct); font-size: 12px; font-weight: 800; line-height: 1.2; text-align: center; }
-.duel-share, .duel-ready, .duel-start, .duel-challenge { min-height: 48px; margin: 8px 0; }
+.duel-share, .duel-ready, .duel-start { min-height: 48px; margin: 8px 0; }
 .duel-name-field { display: grid; gap: 6px; margin: 18px auto; max-width: 360px; text-align: left; }
 .duel-name-field input { width: 100%; min-height: 48px; padding: 8px 12px; border: 3px solid var(--ink); border-radius: 14px; background: var(--card); color: var(--ct); font: inherit; }
 .duel-players { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 18px 0; }

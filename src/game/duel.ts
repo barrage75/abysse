@@ -173,8 +173,10 @@ export function newDuelSeed(): number {
   return values[0]
 }
 
+export const DUEL_ROOM_CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
+
 export function duelRoomCode(): string {
-  const alphabet = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
+  const alphabet = DUEL_ROOM_CODE_ALPHABET
   const threshold = Math.floor(256 / alphabet.length) * alphabet.length
   const bytes = new Uint8Array(8)
   let code = ''

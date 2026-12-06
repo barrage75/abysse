@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { DuelQuestionMode } from '../game/duel'
+import { DUEL_ROOM_CODE_ALPHABET, type DuelQuestionMode } from '../game/duel'
 import { LEVELS } from '../game/levels'
 import type { Operation } from '../game/questions'
 import type { StoredGameData } from '../game/storage'
@@ -116,8 +116,6 @@ export function DailySetup({ onStart, onBack, date }: DailySetupProps) {
 
 interface ZenSetupProps {
   onStart: (config: ZenConfig) => void
-  onDuel: (config: ZenConfig & { questionMode: DuelQuestionMode }) => void
-  duelAvailable: boolean
   onBack: () => void
   bestScores: StoredGameData['bestScores']
 }
@@ -136,11 +134,72 @@ const OPERATION_CLASSES = {
   '÷': 'division',
 } as const
 
-export function ZenSetup({ onStart, onDuel, duelAvailable, onBack, bestScores }: ZenSetupProps) {
+interface OperationsFieldProps {
+  operations: Operation[]
+  onToggle: (operation: Operation) => void
+  error?: string
+}
+
+function OperationsField({ operations, onToggle, error }: OperationsFieldProps) {
+  const { t } = useLang()
+
+  return (
+    <fieldset className="setup-field">
+      <legend>{t.setup.operationsLegend}</legend>
+      <div className="operation-toggle-grid">
+        {OPERATIONS.map((operation) => (
+          <button
+            key={operation}
+            type="button"
+            className={`operation-toggle operation-toggle-${OPERATION_CLASSES[operation]}${operations.includes(operation) ? ' is-selected' : ''}`}
+            aria-pressed={operations.includes(operation)}
+            onClick={() => onToggle(operation)}
+          >
+            <span className="operation-toggle-sign" aria-hidden="true">{operation}</span>
+            <span className="operation-toggle-label">
+              {t.operations[OPERATION_NAMES[operation]]}
+              {operations.includes(operation) && <span aria-hidden="true"> ✓</span>}
+            </span>
+          </button>
+        ))}
+      </div>
+      {error && <p className="field-error" role="alert">{error}</p>}
+    </fieldset>
+  )
+}
+
+interface DurationFieldProps {
+  duration: ZenDuration
+  onChange: (duration: ZenDuration) => void
+}
+
+function DurationField({ duration, onChange }: DurationFieldProps) {
+  const { t } = useLang()
+
+  return (
+    <fieldset className="setup-field">
+      <legend>{t.setup.durationLegend}</legend>
+      <div className="duration-options">
+        {ZEN_DURATIONS.map((seconds) => (
+          <button
+            type="button"
+            key={seconds}
+            className={`duration-option${duration === seconds ? ' is-selected' : ''}`}
+            aria-pressed={duration === seconds}
+            onClick={() => onChange(seconds)}
+          >
+            {t.setup.durationLabel(seconds)}
+          </button>
+        ))}
+      </div>
+    </fieldset>
+  )
+}
+
+export function ZenSetup({ onStart, onBack, bestScores }: ZenSetupProps) {
   const { lang, t } = useLang()
   const [operations, setOperations] = useState<Operation[]>(['+', '-'])
   const [duration, setDuration] = useState<ZenDuration>(60)
-  const [questionMode, setQuestionMode] = useState<DuelQuestionMode>('same')
   const [error, setError] = useState('')
   const bestScore = bestScores[`Chrono libre:${zenComboKey({ duration, operations })}`]?.score
   const bestScoreLabel = bestScore === undefined ? '—' : bestScore.toLocaleString(localeFor(lang))
@@ -157,45 +216,8 @@ export function ZenSetup({ onStart, onDuel, duelAvailable, onBack, bestScores }:
       <button className="back-button" onClick={onBack}>{t.setup.backHome}</button>
       <p className="eyebrow">{t.setup.timeAttackEyebrow}</p>
       <h1>{t.setup.timeAttackTitle}</h1>
-
-      <fieldset className="setup-field">
-        <legend>{t.setup.operationsLegend}</legend>
-        <div className="operation-toggle-grid">
-          {OPERATIONS.map((operation) => (
-            <button
-              key={operation}
-              type="button"
-              className={`operation-toggle operation-toggle-${OPERATION_CLASSES[operation]}${operations.includes(operation) ? ' is-selected' : ''}`}
-              aria-pressed={operations.includes(operation)}
-              onClick={() => toggleOperation(operation)}
-            >
-              <span className="operation-toggle-sign" aria-hidden="true">{operation}</span>
-              <span className="operation-toggle-label">
-                {t.operations[OPERATION_NAMES[operation]]}
-                {operations.includes(operation) && <span aria-hidden="true"> ✓</span>}
-              </span>
-            </button>
-          ))}
-        </div>
-        {error && <p className="field-error" role="alert">{t.setup.emptyOperations}</p>}
-      </fieldset>
-
-      <fieldset className="setup-field">
-        <legend>{t.setup.durationLegend}</legend>
-        <div className="duration-options">
-          {ZEN_DURATIONS.map((seconds) => (
-            <button
-              type="button"
-              key={seconds}
-              className={`duration-option${duration === seconds ? ' is-selected' : ''}`}
-              aria-pressed={duration === seconds}
-              onClick={() => setDuration(seconds)}
-            >
-              {t.setup.durationLabel(seconds)}
-            </button>
-          ))}
-        </div>
-      </fieldset>
+      <OperationsField operations={operations} onToggle={toggleOperation} error={error} />
+      <DurationField duration={duration} onChange={setDuration} />
 
       <p className="zen-best-line">{t.setup.timeAttackBest(bestScoreLabel)}</p>
       <button
@@ -210,6 +232,50 @@ export function ZenSetup({ onStart, onDuel, duelAvailable, onBack, bestScores }:
       >
         {t.setup.timeAttackStart}
       </button>
+    </main>
+  )
+}
+
+interface DuelSetupProps {
+  onCreate: (config: ZenConfig & { questionMode: DuelQuestionMode }) => void
+  onJoin: (code: string) => void
+  duelAvailable: boolean
+  onBack: () => void
+}
+
+export function DuelSetup({ onCreate, onJoin, duelAvailable, onBack }: DuelSetupProps) {
+  const { t } = useLang()
+  const [operations, setOperations] = useState<Operation[]>(['+', '-'])
+  const [duration, setDuration] = useState<ZenDuration>(60)
+  const [questionMode, setQuestionMode] = useState<DuelQuestionMode>('same')
+  const [error, setError] = useState('')
+  const [code, setCode] = useState('')
+
+  function toggleOperation(operation: Operation) {
+    setOperations((current) => current.includes(operation)
+      ? current.filter((item) => item !== operation)
+      : [...current, operation])
+    setError('')
+  }
+
+  function createRoom() {
+    if (operations.length === 0) {
+      setError(t.setup.emptyOperations)
+      return
+    }
+    setError('')
+    onCreate({ operations, duration, questionMode })
+  }
+
+  return (
+    <main className="page-shell setup-page duel-setup">
+      <button className="back-button" onClick={onBack}>{t.setup.backHome}</button>
+      <p className="eyebrow">{t.duel.setupEyebrow}</p>
+      <h1>{t.duel.setupTitle}</h1>
+
+      <OperationsField operations={operations} onToggle={toggleOperation} error={error} />
+      <DurationField duration={duration} onChange={setDuration} />
+
       <fieldset className="setup-field duel-question-mode">
         <legend>{t.duel.questionModeLabel}</legend>
         <div className="duration-options duel-question-options">
@@ -231,13 +297,43 @@ export function ZenSetup({ onStart, onDuel, duelAvailable, onBack, bestScores }:
           ))}
         </div>
       </fieldset>
-      <button
-        className="button button-secondary duel-challenge"
-        disabled={!duelAvailable || operations.length === 0}
-        onClick={() => onDuel({ operations, duration, questionMode })}
-      >
-        {t.duel.challenge}
+
+      <button className="button button-primary setup-start" disabled={!duelAvailable} onClick={createRoom}>
+        {t.duel.createRoom}
       </button>
+
+      <form
+        className="duel-join"
+        aria-label={t.duel.joinLabel}
+        onSubmit={(event) => {
+          event.preventDefault()
+          if (duelAvailable && code.length === 4) onJoin(code)
+        }}
+      >
+        <label className="duel-join-label" htmlFor="duel-room-code">{t.duel.joinLabel}</label>
+        <input
+          id="duel-room-code"
+          className="duel-room-code-input"
+          type="text"
+          value={code}
+          maxLength={4}
+          autoCapitalize="characters"
+          autoComplete="off"
+          inputMode="text"
+          spellCheck={false}
+          onChange={(event) => {
+            const normalized = event.currentTarget.value.toUpperCase()
+              .split('')
+              .filter((character) => DUEL_ROOM_CODE_ALPHABET.includes(character))
+              .slice(0, 4)
+              .join('')
+            setCode(normalized)
+          }}
+        />
+        <button className="button button-secondary" type="submit" disabled={!duelAvailable || code.length !== 4}>
+          {t.duel.joinRoom}
+        </button>
+      </form>
       {!duelAvailable && <p className="duel-unavailable-hint">{t.duel.unavailableHint}</p>}
     </main>
   )

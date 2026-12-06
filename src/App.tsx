@@ -42,13 +42,13 @@ import { NiveauxGame } from './screens/NiveauxGame'
 import { Records } from './screens/Records'
 import { Succes } from './screens/Succes'
 import { ZenGame } from './screens/ZenGame'
-import { DailySetup, NiveauxSetup, ZenSetup } from './screens/Setup'
+import { DailySetup, DuelSetup, NiveauxSetup, ZenSetup } from './screens/Setup'
 import { Countdown } from './screens/Countdown'
 import { DuelRoom } from './screens/DuelRoom'
 import type { Fx, FxKind, GameResult, GameSession } from './screens/types'
 import './styles/theme.css'
 
-type Screen = 'home' | 'levels-setup' | 'daily-setup' | 'zen-setup' | 'countdown' | 'game' | 'results' | 'records' | 'achievements' | 'duel' | 'duel-error'
+type Screen = 'home' | 'levels-setup' | 'daily-setup' | 'zen-setup' | 'duel-setup' | 'countdown' | 'game' | 'results' | 'records' | 'achievements' | 'duel' | 'duel-error'
 type LastSetup =
   | { mode: 'Niveaux'; startingLevel: number }
   | { mode: 'Chrono libre'; config: ZenConfig }
@@ -972,6 +972,8 @@ function App() {
           data={storedData}
           dailyPlayed={dailyPlayed}
           dailyScore={todayDailyScore}
+          onDuel={() => setScreen('duel-setup')}
+          duelAvailable={duelAvailable}
           onLevels={() => setScreen('levels-setup')}
           onZen={() => setScreen('zen-setup')}
           onDaily={() => {
@@ -993,10 +995,16 @@ function App() {
       {showZenSetup && (
         <ZenSetup
           onStart={startZen}
-          onDuel={createDuel}
-          duelAvailable={duelAvailable}
           onBack={returnHome}
           bestScores={storedData.bestScores}
+        />
+      )}
+      {screen === 'duel-setup' && (
+        <DuelSetup
+          onCreate={createDuel}
+          onJoin={(code) => { void launchDuel(code, 'guest') }}
+          duelAvailable={duelAvailable}
+          onBack={returnHome}
         />
       )}
       {screen === 'duel' && duelController && (

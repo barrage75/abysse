@@ -13,10 +13,22 @@ function ClockIcon() {
   )
 }
 
+function PeopleIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="9" cy="8" r="3" />
+      <circle cx="17" cy="9" r="2.5" />
+      <path d="M3 20v-1a6 6 0 0 1 12 0v1M15 15a5 5 0 0 1 6 4v1" />
+    </svg>
+  )
+}
+
 interface AccueilProps {
   data: StoredGameData
   dailyPlayed: boolean
   dailyScore?: number
+  onDuel: () => void
+  duelAvailable: boolean
   onLevels: () => void
   onZen: () => void
   onDaily: () => void
@@ -28,6 +40,8 @@ export function Accueil({
   data,
   dailyPlayed,
   dailyScore,
+  onDuel,
+  duelAvailable,
   onLevels,
   onZen,
   onDaily,
@@ -72,6 +86,18 @@ export function Accueil({
           <Octo mood="happy" className="sonar-octo" />
         </div>
 
+        <button
+          className="sonar-orb sonar-orb-duel"
+          type="button"
+          aria-label={`${t.home.duelLabel}, ${duelAvailable ? t.home.duelDetail : t.duel.unavailable}`}
+          disabled={!duelAvailable}
+          onClick={onDuel}
+        >
+          <span className="sonar-new-badge" aria-hidden="true">{t.home.duelBadge}</span>
+          <span className="sonar-orb-icon"><PeopleIcon /></span>
+          <strong className="sonar-orb-title">{t.home.duelLabel}</strong>
+          <small>{duelAvailable ? t.home.duelDetail : t.duel.unavailable}</small>
+        </button>
         <button
           className="sonar-orb sonar-orb-levels"
           type="button"
