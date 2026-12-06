@@ -1,0 +1,386 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createDuelQuestions, type DuelConfig } from '../game/duel'
+import { createMemoryBus, type MemoryLatency } from './memoryBus'
+import {
+  createDuelController,
+  isValidDuelCode,
+  type DuelControllerApi,
+  type DuelSessionStorage,
+} from './duelController'
+import type { DuelPresence } from './duelTransport'
+
+class TestStorage implements DuelSessionStorage {
+  private readonly values = new Map<string, string>()
+
+  getItem(key: string): string | null {
+    return this.values.get(key) ?? null
+  }
+
+  setItem(key: string, value: string): void {
+    this.values.set(key, value)
+  }
+
+  removeItem(key: string): void {
+    this.values.delete(key)
+  }
+}
+
+const config: DuelConfig = { operations: ['+'], duration: 30, seed: 1234 }
+
+function player(id: string, role: DuelPresence['role'], joinedAt = Date.now()): DuelPresence {
+  return { id, name: id, role, ready: false, joinedAt }
+}
+
+async function flush(ms = 0): Promise<void> {
+  await vi.advanceTimersByTimeAsync(ms)
+  await Promise.resolve()
+}
+
+async function joinPair(latency?: MemoryLatency) {
+  const bus = createMemoryBus({ latency })
+  const host = createDuelController({
+    code: 'AB23',
+    player: player('host', 'host'),
+    transport: bus.transport('host'),
+    config,
+    storage: new TestStorage(),
+  })
+  const guest = createDuelController({
+    code: 'AB23',
+    player: player('guest', 'guest'),
+    transport: bus.transport('guest'),
+    storage: new TestStorage(),
+  })
+  await Promise.all([host.start(), guest.start()])
+  await flush(50)
+  return { bus, host, guest }
+}
+
+async function startPair(host: DuelControllerApi, guest: DuelControllerApi): Promise<void> {
+  host.setReady(true)
+  guest.setReady(true)
+  await flush(50)
+  expect(host.startGame()).toBe(true)
+  await flush(4010)
+}
+
+afterEach(() => {
+  vi.useRealTimers()
+})
+
+describe('Duel room setup and clock synchronization', () => {
+  it('validates room codes and rejects an invalid code before joining', async () => {
+    vi.useFakeTimers()
+    expect(isValidDuelCode('AB23')).toBe(true)
+    expect(isValidDuelCode('0OIL')).toBe(false)
+    const bus = createMemoryBus()
+    const controller = createDuelController({
+      code: '0OIL',
+      player: player('guest', 'guest'),
+      transport: bus.transport('guest'),
+    })
+
+    await controller.start()
+
+    expect(controller.snapshot()).toMatchObject({ state: 'invalid', error: 'invalid-code' })
+  })
+
+  it('shares the host config with a late guest through hello/config', async () => {
+    vi.useFakeTimers()
+    const bus = createMemoryBus()
+    const hostConfig: DuelConfig = { ...config, seed: 77, operations: ['×', '÷'] }
+    const host = createDuelController({
+      code: 'AB23',
+      player: player('host', 'host'),
+      transport: bus.transport('host'),
+      config: hostConfig,
+    })
+    await host.start()
+    const guest = createDuelController({
+      code: 'AB23',
+      player: player('guest', 'guest'),
+      transport: bus.transport('guest'),
+    })
+
+    await guest.start()
+    await flush(0)
+
+    expect(guest.snapshot().config).toEqual(hostConfig)
+  })
+
+  it('marks the seventh player full and leaves the room', async () => {
+    vi.useFakeTimers()
+    const bus = createMemoryBus()
+    const controllers = Array.from({ length: 7 }, (_, index) => {
+      const id = `player-${index}`
+      return createDuelController({
+        code: 'AB23',
+        player: player(id, index === 0 ? 'host' : 'guest', index + 1),
+        transport: bus.transport(id),
+        ...(index === 0 ? { config } : {}),
+      })
+    })
+    await Promise.all(controllers.slice(0, 6).map((controller) => controller.start()))
+    await flush(0)
+    const seventh = controllers[6]
+    await seventh.start()
+    await flush(0)
+
+    expect(seventh.snapshot()).toMatchObject({ state: 'full', error: 'room-full' })
+    expect(controllers[0].snapshot().players.map(({ id }) => id)).toEqual([
+      'player-0', 'player-1', 'player-2', 'player-3', 'player-4', 'player-5',
+    ])
+    expect(controllers[0].snapshot().players.map(({ slot }) => slot)).toEqual([0, 1, 2, 3, 4, 5])
+  })
+
+  it('puts a mid-round joiner into the next lobby without adding them to the current roster', async () => {
+    vi.useFakeTimers()
+    const { bus, host, guest } = await joinPair()
+    await startPair(host, guest)
+    const late = createDuelController({
+      code: 'AB23',
+      player: player('late', 'guest'),
+      transport: bus.transport('late'),
+    })
+
+    await late.start()
+    await flush(0)
+
+    expect(late.snapshot().state).toBe('in-progress')
+    expect(late.snapshot().rankedPlayerIds).toEqual(['guest', 'host'])
+  })
+
+  it('advances a new guest to the current round after a rematch', async () => {
+    vi.useFakeTimers()
+    const { bus, host, guest } = await joinPair()
+    await startPair(host, guest)
+    await flush(30000)
+    expect(host.snapshot().state).toBe('results')
+
+    host.requestRematch()
+    await flush(0)
+    expect(host.snapshot().round).toBe(1)
+    expect(guest.snapshot().round).toBe(1)
+
+    const late = createDuelController({
+      code: 'AB23',
+      player: player('late', 'guest'),
+      transport: bus.transport('late'),
+      storage: new TestStorage(),
+    })
+    await late.start()
+    await flush(50)
+
+    expect(late.snapshot()).toMatchObject({
+      state: 'lobby',
+      round: 1,
+      config: { ...config, seed: host.snapshot().config?.seed },
+    })
+  })
+
+  it('synchronizes host and guest start instants within 50 ms under asymmetric latency', async () => {
+    vi.useFakeTimers()
+    const { host, guest } = await joinPair((_from, _to, message) => {
+      if (message?.type === 'ping') return 20
+      if (message?.type === 'pong') return 30
+      return 0
+    })
+    await startPair(host, guest)
+
+    const hostStart = host.snapshot().localStart ?? 0
+    const guestStart = guest.snapshot().localStart ?? 0
+    expect(Math.abs(hostStart - guestStart)).toBeLessThanOrEqual(50)
+    expect(guest.snapshot().offset).toBeCloseTo(-5)
+  })
+
+  it('rejects a guest when no host arrives within eight seconds', async () => {
+    vi.useFakeTimers()
+    const controller = createDuelController({
+      code: 'AB23',
+      player: player('guest', 'guest'),
+      transport: createMemoryBus().transport('guest'),
+    })
+    await controller.start()
+
+    await flush(8000)
+
+    expect(controller.snapshot()).toMatchObject({ state: 'invalid', error: 'host-not-found' })
+  })
+})
+
+describe('Duel events, reconnects, and results', () => {
+  it('uses the same seeded question at each index for both players', async () => {
+    vi.useFakeTimers()
+    const { host, guest } = await joinPair()
+    const hostConfig = host.snapshot().config!
+    const guestConfig = guest.snapshot().config!
+    const hostQuestion = createDuelQuestions(hostConfig)(12)
+    const guestQuestion = createDuelQuestions(guestConfig)(12)
+
+    expect(guestQuestion).toEqual(hostQuestion)
+  })
+
+  it('updates the opponent score from replayed events, not the announced finish score', async () => {
+    vi.useFakeTimers()
+    const { bus, host, guest } = await joinPair()
+    await startPair(host, guest)
+    const guestQuestion = createDuelQuestions(guest.snapshot().config!)(0)
+    const localStart = guest.snapshot().localStart!
+    const event = {
+      n: 0,
+      kind: 'correct' as const,
+      value: String(guestQuestion.answer),
+      t: Date.now() - localStart,
+    }
+
+    expect(guest.recordEvent(event)).toBe(true)
+    await flush(0)
+    bus.transport('guest').send({ type: 'finish', round: 0, playerId: 'guest', score: 999 })
+    await flush(0)
+
+    expect(host.snapshot()).toMatchObject({
+      opponentScore: 1,
+      opponentAnnouncedScore: 999,
+      scoreMismatch: true,
+    })
+    expect(guest.snapshot().ownReplay?.score).toBe(1)
+  })
+
+  it('keeps the same three-player ranking on every client', async () => {
+    vi.useFakeTimers()
+    const bus = createMemoryBus()
+    const controllers = Array.from({ length: 3 }, (_, index) => {
+      const id = `p${index}`
+      return createDuelController({
+        code: 'AB23',
+        player: player(id, index === 0 ? 'host' : 'guest', index + 1),
+        transport: bus.transport(id),
+        ...(index === 0 ? { config } : {}),
+      })
+    })
+    await Promise.all(controllers.map((controller) => controller.start()))
+    await flush(50)
+    controllers.forEach((controller) => controller.setReady(true))
+    await flush(50)
+    expect(controllers[0].startGame()).toBe(true)
+    await flush(4010)
+
+    const question = createDuelQuestions(config)(0)
+    for (const controller of controllers.slice(0, 2)) {
+      controller.recordEvent({
+        n: 0,
+        kind: 'correct',
+        value: String(question.answer),
+        t: Date.now() - controller.snapshot().localStart!,
+      })
+    }
+    await flush(0)
+
+    const rankings = controllers.map((controller) =>
+      controller.snapshot().ranking.map(({ player: ranked, rank }) => [ranked.id, rank]),
+    )
+    expect(rankings[1]).toEqual(rankings[0])
+    expect(rankings[2]).toEqual(rankings[0])
+    expect(rankings[0]).toEqual([['p0', 1], ['p1', 1], ['p2', 3]])
+  })
+
+  it('stores a player’s events in session storage and resumes them after reconnect', async () => {
+    vi.useFakeTimers()
+    const bus = createMemoryBus()
+    const hostStorage = new TestStorage()
+    const guestStorage = new TestStorage()
+    const host = createDuelController({
+      code: 'AB23',
+      player: player('host', 'host'),
+      transport: bus.transport('host'),
+      config,
+      storage: hostStorage,
+    })
+    const guest = createDuelController({
+      code: 'AB23',
+      player: player('guest', 'guest'),
+      transport: bus.transport('guest'),
+      storage: guestStorage,
+    })
+    await Promise.all([host.start(), guest.start()])
+    await flush(50)
+    await startPair(host, guest)
+    const question = createDuelQuestions(config)(0)
+    expect(guest.recordEvent({
+      n: 0,
+      kind: 'correct',
+      value: String(question.answer),
+      t: Date.now() - guest.snapshot().localStart!,
+    })).toBe(true)
+    await flush(0)
+    await guest.leave()
+    await flush(0)
+
+    const reloadedGuest = createDuelController({
+      code: 'AB23',
+      player: player('guest', 'guest'),
+      transport: bus.transport('guest'),
+      storage: guestStorage,
+    })
+    await reloadedGuest.start()
+    await flush(50)
+
+    expect(reloadedGuest.snapshot().ownReplay?.score).toBe(1)
+    expect(host.snapshot().opponentScore).toBe(1)
+  })
+
+  it('shows results when the opponent finishes or after the five-second wait', async () => {
+    vi.useFakeTimers()
+    const { host, guest } = await joinPair()
+    await startPair(host, guest)
+    host.finish()
+    await flush(0)
+    expect(host.snapshot().state).toBe('waiting-finish')
+
+    await flush(5000)
+
+    expect(host.snapshot().state).toBe('results')
+    guest.finish()
+    await flush(0)
+    expect(guest.snapshot().state).toBe('results')
+  })
+
+  it('marks a player forfeit after the opponent is absent for more than ten seconds', async () => {
+    vi.useFakeTimers()
+    const { host, guest } = await joinPair()
+    await startPair(host, guest)
+    await guest.leave()
+    await flush(0)
+
+    await flush(10001)
+
+    expect(host.snapshot()).toMatchObject({ forfeit: true, opponentPresent: false })
+  })
+
+  it('starts a new round and clears ready state when the host requests a rematch', async () => {
+    vi.useFakeTimers()
+    const { host, guest } = await joinPair()
+    await startPair(host, guest)
+    host.finish()
+    guest.finish()
+    await flush(0)
+    const firstSeed = host.snapshot().config?.seed
+
+    guest.requestRematch()
+    await flush(0)
+    expect(guest.snapshot().round).toBe(0)
+
+    host.requestRematch()
+    await flush(0)
+
+    expect(host.snapshot()).toMatchObject({
+      state: 'lobby',
+      round: 1,
+      player: { ready: false },
+      config: { operations: config.operations, duration: config.duration },
+    })
+    expect(host.snapshot().config?.seed).not.toBe(firstSeed)
+    expect(guest.snapshot().round).toBe(1)
+    expect(guest.snapshot().state).toBe('lobby')
+  })
+})

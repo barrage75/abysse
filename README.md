@@ -92,7 +92,13 @@ src/
 
 ## Technologies
 
-React · TypeScript · Vite · Vitest · Web Audio API · Baloo 2
+React · TypeScript · Vite · Vitest · Supabase Realtime · Web Audio API · Baloo 2
+
+### Duel en ligne
+
+Le mode Duel utilise Supabase Realtime. Configurez `VITE_SUPABASE_URL` et
+`VITE_SUPABASE_PUBLISHABLE_KEY` dans un fichier `.env.local` pour activer les
+parties en ligne. Sans ces deux valeurs, le bouton Duel reste désactivé.
 
 ## English
 
@@ -107,3 +113,9 @@ React · TypeScript · Vite · Vitest · Web Audio API · Baloo 2
 - Points pop up after each correct answer, and the quit dialog pauses the game.
 
 Run locally with `npm install` and `npm run dev`; build with `npm run build` and test with `npm test`.
+
+### Online Duel
+
+The Duel mode uses Supabase Realtime. Set `VITE_SUPABASE_URL` and
+`VITE_SUPABASE_PUBLISHABLE_KEY` in `.env.local` to enable online matches. The
+Duel button stays disabled until both values are configured.
