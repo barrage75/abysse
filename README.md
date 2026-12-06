@@ -1,7 +1,7 @@
 # ABYSSE — Arcade Pop
 
 <p align="center">
-  <img src="docs/media/abysse.gif" alt="Démo ABYSSE : accueil sonar, partie en mode Niveaux et détail de la partie" width="420">
+  <img src="docs/media/abysse.gif" alt="Démo ABYSSE : Duel en ligne à deux joueurs, du salon au podium" width="420">
 </p>
 
 Un jeu de calcul mental Arcade Pop développé par Samy avec l’aide de l’IA, à jouer en solo ou en Duel en ligne, en français ou en anglais. Choisissez parmi six thèmes de couleur ; vos parties, records et préférences restent dans votre navigateur.
@@ -20,7 +20,7 @@ Jouer en ligne : <https://abysse-one.vercel.app>
   <img src="docs/media/time-attack.webp" alt="Réglage et partie en mode Chrono libre" width="720">
 </p>
 
-<p align="center"><a href="docs/media/demo.mp4">▶ Voir la vidéo de démo complète (1 min 20)</a></p>
+<p align="center"><a href="docs/media/demo.mp4">▶ Voir la vidéo de démo complète (45 s)</a></p>
 
 <table>
   <tr>
@@ -39,7 +39,7 @@ Jouer en ligne : <https://abysse-one.vercel.app>
 ### Duel en ligne (2 à 6 joueurs)
 
 <p align="center">
-  <img src="docs/duel.gif" alt="Duel en ligne : deux joueurs, calculs et classement en direct jusqu'au podium" width="720">
+  <img src="docs/duel.gif" alt="Duel en ligne : deux joueurs, calculs lisibles, classement en direct et podium" width="720">
 </p>
 
 [**Jouer en ligne**](https://abysse-one.vercel.app)
@@ -199,7 +199,7 @@ Run locally with `npm install` and `npm run dev`; build with `npm run build` and
 ### Online Duel (2–6 players)
 
 <p align="center">
-  <img src="docs/duel.gif" alt="Online Duel: two players, live scores, questions, and the final podium" width="720">
+  <img src="docs/duel.gif" alt="Online Duel: readable questions, live scores, and the final podium" width="720">
 </p>
 
 [**Play online**](https://abysse-one.vercel.app)
