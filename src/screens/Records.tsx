@@ -63,6 +63,16 @@ export function Records({ data, onBack }: RecordsProps) {
       <h1>{t.records.title}</h1>
 
       <section className="record-section">
+        <h2>{t.records.duelStats}</h2>
+        <div className="duel-stats-row">
+          <span>{t.records.duelWins} <strong>{data.duelStats.wins}</strong></span>
+          <span>{t.records.duelLosses} <strong>{data.duelStats.losses}</strong></span>
+          <span>{t.records.duelTies} <strong>{data.duelStats.ties}</strong></span>
+          <span>{t.records.duelPlayed} <strong>{data.duelStats.played}</strong></span>
+        </div>
+      </section>
+
+      <section className="record-section">
         <h2>{t.records.bestScores}</h2>
         {bests.length === 0 ? <p className="empty-copy">{t.records.emptyBests}</p> : (
           <div className="best-list">

@@ -19,6 +19,13 @@ interface ZenGameProps {
   onSkip: () => void
   onRequestQuit: () => void
   onContinue: () => void
+  duelOpponent?: { name: string; score: number }
+  duelLeaderboard?: {
+    rank: number
+    total: number
+    players: Array<{ id: string; name: string; score: number; slot: number; own: boolean }>
+  }
+  duelNotice?: string
 }
 
 export function ZenGame({
@@ -35,6 +42,9 @@ export function ZenGame({
   onSkip,
   onRequestQuit,
   onContinue,
+  duelOpponent,
+  duelLeaderboard,
+  duelNotice,
 }: ZenGameProps) {
   const { lang, t } = useLang()
   const inputRef = useRef<HTMLInputElement>(null)
@@ -71,10 +81,45 @@ export function ZenGame({
       </div>
       <section className="zen-score-line">
         <span>{t.game.score} <strong>{session.score.toLocaleString(localeFor(lang))}</strong></span>
-        <span>{t.game.personalBest(bestScore.toLocaleString(localeFor(lang)))}</span>
+        {!duelOpponent && !duelLeaderboard && (
+          <span>{t.game.personalBest(bestScore.toLocaleString(localeFor(lang)))}</span>
+        )}
         <span>{session.operations?.join('  ')}</span>
         <button className="button button-secondary skip-button" disabled={quitConfirm} onClick={onSkip}>{t.game.skip}</button>
       </section>
+      {duelOpponent && (
+        <section className="duel-score-band" aria-label={t.duel.scoreBand(
+          session.score,
+          duelOpponent.name,
+          duelOpponent.score,
+        )}>
+          <span>{t.duel.scoreBand(session.score, duelOpponent.name, duelOpponent.score)}</span>
+          <div
+            role="img"
+            aria-label={t.duel.scoreRatio}
+            style={{
+              background: `linear-gradient(to right, var(--g) 0%, var(--g) ${100 * session.score / Math.max(1, session.score + duelOpponent.score)}%, var(--h) ${100 * session.score / Math.max(1, session.score + duelOpponent.score)}%, var(--h) 100%)`,
+            }}
+          />
+        </section>
+      )}
+      {duelLeaderboard && (
+        <section className="duel-leaderboard" aria-label={t.duel.rankHeading(duelLeaderboard.rank, duelLeaderboard.total)}>
+          <strong>{t.duel.rankHeading(duelLeaderboard.rank, duelLeaderboard.total)}</strong>
+          <div>
+            {duelLeaderboard.players.map((player) => (
+              <span
+                className={`duel-leader-chip duel-slot-${player.slot}${player.own ? ' is-own' : ''}`}
+                key={player.id}
+                aria-current={player.own ? 'true' : undefined}
+              >
+                {player.name} <b>{player.score}</b>
+              </span>
+            ))}
+          </div>
+        </section>
+      )}
+      {duelNotice && <p className="duel-message" role="status">{duelNotice}</p>}
       <section className={`question-area zen-question-area${quitConfirm ? ' is-paused' : ''}`} data-fx={fx?.kind}>
         <Octo className="game-octo" mood={mood === 'sad' ? 'sad' : 'happy'} />
         <p className="question-count">{t.game.question(session.questionNumber)}</p>

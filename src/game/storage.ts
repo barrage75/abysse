@@ -36,17 +36,33 @@ export interface DailyResult {
   score?: number
 }
 
+export interface DuelStats {
+  played: number
+  wins: number
+  losses: number
+  ties: number
+}
+
 export interface StoredGameData {
   version: 1
   bestScores: Record<string, BestScore>
   achievements: UnlockedAchievement[]
   dailyResults: DailyResult[]
   history: GameRecord[]
+  duelStats: DuelStats
   levelsBestAdjusted?: true
 }
 
 export function emptyGameData(): StoredGameData {
-  return { version: 1, bestScores: {}, achievements: [], dailyResults: [], history: [], levelsBestAdjusted: true }
+  return {
+    version: 1,
+    bestScores: {},
+    achievements: [],
+    dailyResults: [],
+    history: [],
+    duelStats: { played: 0, wins: 0, losses: 0, ties: 0 },
+    levelsBestAdjusted: true,
+  }
 }
 
 export interface StorageLike {
@@ -104,6 +120,21 @@ function isDailyResult(value: unknown): value is DailyResult {
   return isRecord(value)
     && isDateKey(value.date)
     && (value.score === undefined || (isFiniteNumber(value.score) && value.score >= 0))
+}
+
+function sanitizeDuelStats(value: unknown): DuelStats {
+  if (!isRecord(value)) return { played: 0, wins: 0, losses: 0, ties: 0 }
+  const count = (candidate: unknown) => isFiniteNumber(candidate)
+    && Number.isInteger(candidate)
+    && candidate >= 0
+    ? candidate
+    : 0
+  return {
+    played: count(value.played),
+    wins: count(value.wins),
+    losses: count(value.losses),
+    ties: count(value.ties),
+  }
 }
 
 function isQuestionLogEntry(value: unknown): value is QuestionLogEntry {
@@ -173,6 +204,7 @@ function normalizeGameData(value: unknown): StoredGameData {
     achievements,
     dailyResults,
     history,
+    duelStats: sanitizeDuelStats(value.duelStats),
     levelsBestAdjusted: true,
   }
 }
@@ -253,6 +285,18 @@ export function unlockAchievements(
     ...data.achievements,
     ...ids.filter((id) => !known.has(id)).map((id) => ({ id, date })),
   ]
+  writeGameData(data, storage)
+  return data
+}
+
+export function recordDuelResult(
+  result: 'win' | 'loss' | 'tie',
+  storage?: StorageLike,
+): StoredGameData {
+  const data = readGameData(storage)
+  const key = result === 'win' ? 'wins' : result === 'loss' ? 'losses' : 'ties'
+  data.duelStats.played += 1
+  data.duelStats[key] += 1
   writeGameData(data, storage)
   return data
 }

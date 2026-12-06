@@ -115,6 +115,8 @@ export function DailySetup({ onStart, onBack, date }: DailySetupProps) {
 
 interface ZenSetupProps {
   onStart: (config: ZenConfig) => void
+  onDuel: (config: ZenConfig) => void
+  duelAvailable: boolean
   onBack: () => void
   bestScores: StoredGameData['bestScores']
 }
@@ -133,7 +135,7 @@ const OPERATION_CLASSES = {
   '÷': 'division',
 } as const
 
-export function ZenSetup({ onStart, onBack, bestScores }: ZenSetupProps) {
+export function ZenSetup({ onStart, onDuel, duelAvailable, onBack, bestScores }: ZenSetupProps) {
   const { lang, t } = useLang()
   const [operations, setOperations] = useState<Operation[]>(['+', '-'])
   const [duration, setDuration] = useState<ZenDuration>(60)
@@ -206,6 +208,14 @@ export function ZenSetup({ onStart, onBack, bestScores }: ZenSetupProps) {
       >
         {t.setup.timeAttackStart}
       </button>
+      <button
+        className="button button-secondary duel-challenge"
+        disabled={!duelAvailable || operations.length === 0}
+        onClick={() => onDuel({ operations, duration })}
+      >
+        {t.duel.challenge}
+      </button>
+      {!duelAvailable && <p className="duel-unavailable-hint">{t.duel.unavailableHint}</p>}
     </main>
   )
 }
