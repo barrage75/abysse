@@ -124,6 +124,53 @@ describe('Duel room setup and clock synchronization', () => {
     expect(guest.snapshot().config).toEqual(hostConfig)
   })
 
+  it('leaves a delayed join as soon as it resolves after the controller was left', async () => {
+    vi.useFakeTimers()
+    const bus = createMemoryBus()
+    const host = createDuelController({
+      code: 'AB23',
+      player: player('host', 'host'),
+      transport: bus.transport('host'),
+      config,
+    })
+    await host.start()
+
+    const base = bus.transport('guest')
+    let releaseJoin = () => {}
+    const pendingJoin = new Promise<void>((resolve) => {
+      releaseJoin = resolve
+    })
+    const leave = vi.fn(() => base.leave())
+    const updatePresence = vi.fn((presence: DuelPresence) => base.updatePresence(presence))
+    const delayed: ReturnType<typeof bus.transport> = {
+      join: async (presence) => {
+        await pendingJoin
+        await base.join(presence)
+      },
+      send: (message) => base.send(message),
+      onMessage: (callback) => base.onMessage(callback),
+      onPresence: (callback) => base.onPresence(callback),
+      onError: (callback) => base.onError(callback),
+      updatePresence,
+      leave,
+    }
+    const guest = createDuelController({
+      code: 'AB23',
+      player: player('guest', 'guest'),
+      transport: delayed,
+    })
+    const started = guest.start()
+    await Promise.resolve()
+    await guest.leave()
+    releaseJoin()
+    await started
+    await flush(0)
+
+    expect(leave).toHaveBeenCalledOnce()
+    expect(updatePresence).not.toHaveBeenCalled()
+    expect(host.snapshot().players.some(({ id }) => id === 'guest')).toBe(false)
+  })
+
   it('marks the seventh player full and leaves the room', async () => {
     vi.useFakeTimers()
     const bus = createMemoryBus()

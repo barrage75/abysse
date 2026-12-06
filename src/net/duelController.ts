@@ -204,6 +204,7 @@ class DuelController implements DuelControllerApi {
   private started = false
   private joined = false
   private readonly unsubscribeTransport: Array<() => void>
+  private left = false
 
   constructor(options: DuelControllerOptions) {
     this.code = options.code.trim().toUpperCase()
@@ -227,7 +228,7 @@ class DuelController implements DuelControllerApi {
   }
 
   async start(): Promise<void> {
-    if (this.started) return
+    if (this.started || this.left) return
     this.started = true
     if (!isValidDuelCode(this.code)) {
       this.state = 'invalid'
@@ -248,6 +249,10 @@ class DuelController implements DuelControllerApi {
     }
     try {
       await this.transport.join(this.player)
+      if (this.left) {
+        await this.transport.leave()
+        return
+      }
       this.joined = true
       const joinedState = this.snapshot().state
       if (joinedState === 'full' || joinedState === 'invalid') {
@@ -265,6 +270,7 @@ class DuelController implements DuelControllerApi {
       }
       this.emit()
     } catch (error) {
+      if (this.left) return
       this.state = 'invalid'
       this.error = error instanceof Error ? error.message : 'connection-failed'
       this.emit()
@@ -432,6 +438,7 @@ class DuelController implements DuelControllerApi {
   }
 
   async leave(): Promise<void> {
+    this.left = true
     this.disposeTimers()
     this.unsubscribeTransport.forEach((unsubscribe) => unsubscribe())
     await this.leaveTransport()
