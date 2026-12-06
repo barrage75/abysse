@@ -9,7 +9,7 @@ import { getLevel } from './game/levels'
 import { configFromLevel, nextLevelQuestion } from './game/questions'
 import { recordMissed, resolveSkipped } from './game/review'
 import { dateKey, mulberry32, type RandomSource } from './game/rng'
-import { adjustedScore, progressAfterCorrectAnswer, scoreCorrectAnswer } from './game/scoring'
+import { adjustedScore, progressAfterCorrectAnswer, scoreCorrectAnswer, scoreZenAnswer } from './game/scoring'
 import { readMotionEnabled, setMotionEnabled } from './game/motion'
 import { playSound, primeSound, readSoundEnabled, setSoundEnabled } from './game/sound'
 import {
@@ -640,6 +640,7 @@ function App() {
       clearWrongClearTimeout()
       const now = Date.now()
       const elapsed = Math.max(0, now - session.questionStartedAt)
+      const scored = scoreZenAnswer(session)
       const next = nextZenQuestion(rngRef.current, session.operations ?? ['+'], {
         questionNumber: session.questionNumber,
         recent: session.zenRecent,
@@ -660,15 +661,15 @@ function App() {
         )),
         zenWrongAttemptsOnQuestion: 0,
         zenLastWrongAttempt: undefined,
-        score: session.score + 1,
+        score: scored.score,
         correct: session.correct + 1,
-        streak: session.streak + 1,
-        bestStreak: Math.max(session.bestStreak, session.streak + 1),
+        streak: scored.streak,
+        bestStreak: scored.bestStreak,
         questionStartedAt: now,
         totalResponseMs: session.totalResponseMs + elapsed,
         responseCount: session.responseCount + 1,
       })
-      triggerFx('correct', 1)
+      triggerFx('correct', scored.points)
       setAnswer('')
       wrongCurrentRef.current = ''
       return
