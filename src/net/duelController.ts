@@ -116,11 +116,28 @@ function readEvents(storage: DuelSessionStorage | undefined, key: string): DuelE
       && ['correct', 'wrong', 'skip'].includes((event as DuelEvent).kind)
       && typeof (event as DuelEvent).t === 'number'
       && Number.isFinite((event as DuelEvent).t)
-      && ((event as DuelEvent).value === undefined || typeof (event as DuelEvent).value === 'string')
+      && (event as DuelEvent).t >= 0
+      && ((event as DuelEvent).kind === 'skip'
+        || (typeof (event as DuelEvent).value === 'string'
+          && (event as DuelEvent).value!.trim().length > 0))
     ))
   } catch {
     return []
   }
+}
+
+function validRestoredEvents(
+  config: DuelConfig,
+  playerId: string,
+  events: DuelEvent[],
+): DuelEvent[] {
+  const playerConfig = playerDuelConfig(config, playerId)
+  const accepted: DuelEvent[] = []
+  for (const event of events) {
+    const candidate = [...accepted, event]
+    if (replayDuel(playerConfig, candidate).valid) accepted.push(event)
+  }
+  return accepted
 }
 
 function mergeEvents(current: DuelEvent[], incoming: DuelEvent[]): DuelEvent[] {
@@ -225,6 +242,7 @@ class DuelController implements DuelControllerApi {
       this.transport.onMessage((message) => this.handleMessage(message)),
       this.transport.onPresence((players) => this.handlePresence(players)),
       this.transport.onError((error) => {
+        if (this.state === 'invalid' || this.left) return
         this.error = error.message
         if (this.state === 'connecting' || this.state === 'lobby') this.state = 'invalid'
         this.emit()
@@ -276,6 +294,9 @@ class DuelController implements DuelControllerApi {
       this.emit()
     } catch (error) {
       if (this.left) return
+      try {
+        await this.leaveTransport(true)
+      } catch {}
       this.state = 'invalid'
       this.error = error instanceof Error ? error.message : 'connection-failed'
       this.emit()
@@ -306,12 +327,14 @@ class DuelController implements DuelControllerApi {
     const forfeitWin = ranking.length > 1
       && ranking[0].player.id === this.playerId
       && ranking.slice(1).every((entry) => entry.forfeit)
-    const replaysByPlayer = Object.fromEntries(
-      rankedPlayers.map((player) => [
-        player.id,
-        replayDuel(playerDuelConfig(this.config!, player.id), this.eventsByPlayer[player.id] ?? []),
-      ]),
-    )
+    const replaysByPlayer = this.config
+      ? Object.fromEntries(
+        rankedPlayers.map((player) => [
+          player.id,
+          replayDuel(playerDuelConfig(this.config!, player.id), this.eventsByPlayer[player.id] ?? []),
+        ]),
+      )
+      : {}
 
     return {
       code: this.code,
@@ -454,8 +477,8 @@ class DuelController implements DuelControllerApi {
     await this.leaveTransport()
   }
 
-  private async leaveTransport(): Promise<void> {
-    if (!this.joined) return
+  private async leaveTransport(force = false): Promise<void> {
+    if (!this.joined && !force) return
     this.joined = false
     await this.transport.leave()
   }
@@ -600,7 +623,14 @@ class DuelController implements DuelControllerApi {
           seed: message.seed,
           questionMode: message.questionMode ?? 'same',
         }
+        this.ownEvents = validRestoredEvents(
+          this.config,
+          this.playerId,
+          this.eventsByPlayer[this.playerId] ?? this.ownEvents,
+        )
+        this.eventsByPlayer[this.playerId] = this.ownEvents
         this.saveRoundMetadata()
+        this.saveOwnEvents()
         this.error = undefined
         if (this.state !== 'in-progress' && this.state !== 'results') {
           this.state = this.startAt === undefined ? 'lobby' : this.stateForStart()
@@ -608,6 +638,7 @@ class DuelController implements DuelControllerApi {
         this.clearTimeout('hostTimeout')
         this.beginClockSyncIfHosted()
         this.restoreStartAt()
+        if (this.state === 'playing') this.scheduleGameEnd()
         this.requestSync()
         break
       case 'ready':
@@ -901,7 +932,10 @@ class DuelController implements DuelControllerApi {
     if (preferredRound !== undefined) this.round = preferredRound
     else if (Number.isInteger(storedRound) && storedRound >= 0) this.round = storedRound
     const prefix = `abysse-duel:${this.code}:${this.round}`
-    this.ownEvents = readEvents(this.storage, prefix)
+    const storedEvents = readEvents(this.storage, prefix)
+    this.ownEvents = this.config
+      ? validRestoredEvents(this.config, this.playerId, storedEvents)
+      : storedEvents
     this.eventsByPlayer[this.playerId] = this.ownEvents
     try {
       const storedPlayers = JSON.parse(this.storage?.getItem(`${prefix}:players`) ?? '[]') as unknown

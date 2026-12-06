@@ -160,6 +160,8 @@ const fr = {
     invalid: 'Code invalide.',
     full: 'Cette salle est déjà complète.',
     hostMissing: 'Créateur introuvable.',
+    roomNotFound: 'Salle introuvable. Vérifie le code.',
+    backToSetup: 'Retour au réglage du duel',
     connectionError: 'Connexion impossible. Réessaie.',
     opponentWaiting: 'En attente d’un ami…',
     opponentLeft: 'Ton ami a quitté la salle.',

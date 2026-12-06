@@ -138,6 +138,11 @@ describe('level scoring', () => {
     expect(scoreCorrectAnswer(-0.001)).toEqual({ points: 50, label: 'Normal' })
   })
 
+  it('does not award a speed bonus for non-finite elapsed time', () => {
+    expect(scoreCorrectAnswer(Number.NaN)).toEqual({ points: 50, label: 'Normal' })
+    expect(scoreCorrectAnswer(Number.POSITIVE_INFINITY)).toEqual({ points: 50, label: 'Normal' })
+  })
+
   it('levels up on every tenth correct answer, up to level six', () => {
     expect(progressAfterCorrectAnswer({ correctAnswers: 8, level: 1, leveledUp: false }))
       .toEqual({ correctAnswers: 9, level: 1, leveledUp: false })
@@ -167,6 +172,8 @@ describe('Chrono libre', () => {
 
   it('classifies pending, correct, and wrong attempts by answer length', () => {
     expect(zenAttemptStatus('', 3)).toBe('pending')
+    expect(zenAttemptStatus('-', 3)).toBe('pending')
+    expect(zenAttemptStatus('-2416', 2416)).toBe('wrong')
     expect(zenAttemptStatus('2', 22)).toBe('pending')
     expect(zenAttemptStatus('99', 22)).toBe('wrong')
     expect(zenAttemptStatus('9999', 3)).toBe('wrong')

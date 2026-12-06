@@ -59,6 +59,12 @@ function dateFromKey(key: string): Date {
   return new Date(year, month - 1, day)
 }
 
+function elapsedSecondsSince(startedAt: number | null): number | undefined {
+  if (startedAt === null) return undefined
+  const elapsed = (performance.now() - startedAt) / 1000
+  return Number.isFinite(elapsed) && elapsed >= 0 ? elapsed : undefined
+}
+
 function App() {
   const { t } = useLang()
   const [screen, setScreen] = useState<Screen>('home')
@@ -93,6 +99,7 @@ function App() {
   const lastSetupRef = useRef<LastSetup | null>(null)
   const pendingGameRef = useRef<LastSetup | null>(null)
   const duelQueryHandledRef = useRef(false)
+  const questionStartedAtMonotonicRef = useRef<number | null>(null)
 
   const memoryDuelRequested = import.meta.env.DEV
     && new URLSearchParams(window.location.search).get('duelTransport') === 'memory'
@@ -103,15 +110,20 @@ function App() {
   const launchDuel = useCallback(async (code: string, role: 'host' | 'guest', config?: DuelConfig) => {
     const normalizedCode = code.toUpperCase()
     const playerKey = `abysse-duel-player:${normalizedCode}`
-    let playerId = sessionStorage.getItem(playerKey)
+    let playerId = ''
+    try {
+      playerId = sessionStorage.getItem(playerKey) ?? ''
+    } catch {}
     if (!playerId) {
       playerId = crypto.randomUUID()
+    }
+    try {
       sessionStorage.setItem(playerKey, playerId)
-    }
-    sessionStorage.setItem(`abysse-duel:${normalizedCode}:role`, role)
-    if (role === 'host' && config) {
-      sessionStorage.setItem(`abysse-duel:${normalizedCode}:config`, JSON.stringify(config))
-    }
+      sessionStorage.setItem(`abysse-duel:${normalizedCode}:role`, role)
+      if (role === 'host' && config) {
+        sessionStorage.setItem(`abysse-duel:${normalizedCode}:config`, JSON.stringify(config))
+      }
+    } catch {}
     let transport: DuelTransport
     if (import.meta.env.DEV && new URLSearchParams(window.location.search).get('duelTransport') === 'memory') {
       const { createBroadcastTransport } = await import('./net/broadcastTransport')
@@ -168,12 +180,22 @@ function App() {
       ? Math.max(0, session.timeLimitSeconds - (displayedClock - session.questionStartedAt) / 1000)
       : 0
 
+  const hasSession = session !== null
+  const sessionQuestionNumber = session?.questionNumber
+  const sessionQuestionStartedAt = session?.questionStartedAt
+
   const clearLevelUpTimeout = useCallback(() => {
     if (levelUpTimeoutRef.current !== null) {
       window.clearTimeout(levelUpTimeoutRef.current)
       levelUpTimeoutRef.current = null
     }
   }, [])
+
+  useEffect(() => {
+    if (screen === 'game' && hasSession) {
+      questionStartedAtMonotonicRef.current = performance.now()
+    }
+  }, [screen, hasSession, sessionQuestionNumber, sessionQuestionStartedAt])
 
   const openQuitConfirm = useCallback(() => {
     if (pausedAtRef.current !== null) return
@@ -613,8 +635,8 @@ function App() {
     if (!session || session.mode === 'Chrono libre' || finalizedRef.current
       || quitConfirm || pausedAtRef.current !== null) return
     if (answer === '') return
-    const elapsed = (Date.now() - session.questionStartedAt) / 1000
-    if (elapsed >= session.timeLimitSeconds) {
+    const wallElapsed = (Date.now() - session.questionStartedAt) / 1000
+    if (wallElapsed >= session.timeLimitSeconds) {
       handleNiveauxMistake(true)
       return
     }
@@ -623,7 +645,9 @@ function App() {
       return
     }
 
-    const scored = scoreCorrectAnswer(elapsed)
+    const measuredElapsed = elapsedSecondsSince(questionStartedAtMonotonicRef.current)
+    const elapsed = measuredElapsed ?? 0
+    const scored = scoreCorrectAnswer(measuredElapsed ?? Number.NaN)
     const progress = progressAfterCorrectAnswer({
       correctAnswers: session.correct,
       level: session.level,
@@ -704,7 +728,7 @@ function App() {
     if (status === 'correct') {
       clearWrongClearTimeout()
       const now = Date.now()
-      const elapsed = Math.max(0, now - session.questionStartedAt)
+      const elapsed = elapsedSecondsSince(questionStartedAtMonotonicRef.current) ?? 0
       const scored = scoreZenAnswer(session)
       const next = nextZenQuestion(rngRef.current, session.operations ?? ['+'], {
         questionNumber: session.questionNumber,
@@ -721,7 +745,7 @@ function App() {
         log: appendLog(session.log, timeAttackCorrectEntry(
           session.question,
           value,
-          elapsed / 1000,
+          elapsed,
           session.zenWrongAttemptsOnQuestion,
         )),
         zenWrongAttemptsOnQuestion: 0,
@@ -731,7 +755,7 @@ function App() {
         streak: scored.streak,
         bestStreak: scored.bestStreak,
         questionStartedAt: now,
-        totalResponseMs: session.totalResponseMs + elapsed,
+        totalResponseMs: session.totalResponseMs + elapsed * 1000,
         responseCount: session.responseCount + 1,
       })
       triggerFx('correct', scored.points)
@@ -897,6 +921,17 @@ function App() {
     setStoredData(readGameData())
   }
 
+  function returnDuelSetup() {
+    if (duelController) {
+      void duelController.leave()
+      setDuelController(null)
+    }
+    if (new URLSearchParams(window.location.search).has('duel')) {
+      history.replaceState(null, '', location.pathname)
+    }
+    setScreen('duel-setup')
+  }
+
   useEffect(() => {
     if (duelQueryHandledRef.current) return
     const query = new URLSearchParams(window.location.search)
@@ -1011,6 +1046,7 @@ function App() {
         <DuelRoom
           controller={duelController}
           onHome={returnHome}
+          onSetup={returnDuelSetup}
           onResult={(outcome) => setStoredData(recordDuelResult(outcome))}
         />
       )}

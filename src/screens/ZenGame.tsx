@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { NumericKeypad, useIsTouch } from '../components/NumericKeypad'
 import { Octo } from '../components/Octo'
+import { sanitizeAnswerInput } from '../game/input'
 import { useLang } from '../i18n/useLang'
 import { localeFor, modeLabel } from '../i18n/helpers'
 import type { Fx, GameSession } from './types'
@@ -135,7 +136,7 @@ export function ZenGame({
           ref={inputRef}
           className="zen-answer-input"
           value={answer}
-          onChange={(event) => onAnswerChange(event.target.value.replace(/\D/g, ''))}
+          onChange={(event) => onAnswerChange(sanitizeAnswerInput(event.target.value))}
           inputMode={isTouch ? 'none' : 'numeric'}
           autoComplete="off"
           placeholder="?"

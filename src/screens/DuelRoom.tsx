@@ -12,13 +12,15 @@ import type { Fx, GameSession } from './types'
 interface DuelRoomProps {
   controller: DuelControllerApi
   onHome: () => void
+  onSetup: () => void
   onResult: (result: 'win' | 'loss' | 'tie', round: number) => void
 }
 
-function Lobby({ snapshot, controller, onHome }: {
+function Lobby({ snapshot, controller, onHome, onSetup }: {
   snapshot: DuelSnapshot
   controller: DuelControllerApi
   onHome: () => void
+  onSetup: () => void
 }) {
   const { t } = useLang()
   const [name, setName] = useState(() => {
@@ -29,25 +31,37 @@ function Lobby({ snapshot, controller, onHome }: {
     }
   })
   const [copied, setCopied] = useState(false)
+  const copiedTimeout = useRef<number | null>(null)
   const url = new URL(window.location.href)
   url.search = `?duel=${snapshot.code}${import.meta.env.DEV
     && new URLSearchParams(window.location.search).get('duelTransport') === 'memory'
     ? '&duelTransport=memory'
     : ''}`
 
+  function showCopied() {
+    if (copiedTimeout.current !== null) window.clearTimeout(copiedTimeout.current)
+    setCopied(true)
+    copiedTimeout.current = window.setTimeout(() => {
+      copiedTimeout.current = null
+      setCopied(false)
+    }, 1800)
+  }
+
+  useEffect(() => () => {
+    if (copiedTimeout.current !== null) window.clearTimeout(copiedTimeout.current)
+  }, [])
+
   async function shareRoom() {
     try {
       if (navigator.share) await navigator.share({ title: t.duel.shareTitle, url: url.toString() })
       else if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(url.toString())
       else throw new Error('Clipboard unavailable')
-      setCopied(true)
-      window.setTimeout(() => setCopied(false), 1800)
+      showCopied()
     } catch (error) {
       if (error instanceof Error && error.name === 'AbortError') return
       try {
         await navigator.clipboard.writeText(url.toString())
-        setCopied(true)
-        window.setTimeout(() => setCopied(false), 1800)
+        showCopied()
       } catch {
         setCopied(false)
       }
@@ -73,7 +87,7 @@ function Lobby({ snapshot, controller, onHome }: {
           ? t.duel.full
           : snapshot.state === 'invalid'
             ? snapshot.error === 'host-not-found'
-              ? t.duel.hostMissing
+              ? t.duel.roomNotFound
               : snapshot.error === 'invalid-code' ? t.duel.invalid : t.duel.connectionError
             : snapshot.error
               ? t.duel.connectionError
@@ -141,6 +155,9 @@ function Lobby({ snapshot, controller, onHome }: {
           ) : <p className="duel-message">{t.duel.waitingHost}</p>}
           {waiting && <p className="duel-message" role="status">{waiting}</p>}
         </>
+      )}
+      {snapshot.state === 'invalid' && snapshot.error === 'host-not-found' && (
+        <button className="button button-primary" onClick={onSetup}>{t.duel.backToSetup}</button>
       )}
     </main>
   )
@@ -210,7 +227,7 @@ function Game({ snapshot, controller, onQuit }: {
   onQuit: () => void
 }) {
   const { t } = useLang()
-  const [now, setNow] = useState(0)
+  const [now, setNow] = useState(() => Date.now())
   const [answer, setAnswer] = useState('')
   const [quitConfirm, setQuitConfirm] = useState(false)
   const [fx, setFx] = useState<Fx | null>(null)
@@ -228,7 +245,10 @@ function Game({ snapshot, controller, onQuit }: {
   }
   const question = getQuestion(currentQuestion)
   const session = makeSession(snapshot, question, now)
-  const remaining = Math.max(0, (localStart + (config?.duration ?? 60) * 1000 - ownSkips * 3000 - now) / 1000)
+  const duration = config?.duration ?? 60
+  const remaining = snapshot.localStart === undefined
+    ? duration
+    : Math.min(duration, Math.max(0, (localStart + duration * 1000 - ownSkips * 3000 - now) / 1000))
   const ownRank = snapshot.ranking.find((entry) => entry.player.id === snapshot.player.id)?.rank ?? 1
   const topRanks = snapshot.ranking.slice(0, 3)
   const ownEntry = snapshot.ranking.find((entry) => entry.player.id === snapshot.player.id)
@@ -379,9 +399,9 @@ function Results({ snapshot, controller, onHome }: {
   )
 }
 
-export function DuelRoom({ controller, onHome, onResult }: DuelRoomProps) {
+export function DuelRoom({ controller, onHome, onSetup, onResult }: DuelRoomProps) {
   const [snapshot, setSnapshot] = useState(() => controller.snapshot())
-  const [now, setNow] = useState(0)
+  const [now, setNow] = useState(() => Date.now())
   const recordedRound = useRef('')
   const { t } = useLang()
 
@@ -425,7 +445,7 @@ export function DuelRoom({ controller, onHome, onResult }: DuelRoomProps) {
   }
   return (
     <>
-      <Lobby snapshot={snapshot} controller={controller} onHome={onHome} />
+      <Lobby snapshot={snapshot} controller={controller} onHome={onHome} onSetup={onSetup} />
       {snapshot.state === 'countdown' && snapshot.localStart !== undefined
         && snapshot.localStart - now <= 3000 && snapshot.localStart > now
         ? <Countdown value={Math.max(1, Math.ceil((snapshot.localStart - now) / 1000))} onQuit={onHome} />

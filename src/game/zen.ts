@@ -44,6 +44,8 @@ export type ZenAttemptStatus = 'correct' | 'wrong' | 'pending'
 
 export function zenAttemptStatus(value: string, answer: number): ZenAttemptStatus {
   if (value === '') return 'pending'
+  if (value === '-') return 'pending'
+  if (value.startsWith('-')) return 'wrong'
   if (Number(value) === answer) return 'correct'
   return value.length >= String(answer).length ? 'wrong' : 'pending'
 }

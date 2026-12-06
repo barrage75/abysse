@@ -155,6 +155,8 @@ const en = {
     invalid: 'Invalid room code.',
     full: 'This room is already full.',
     hostMissing: 'Room creator not found.',
+    roomNotFound: 'Room not found. Check the code.',
+    backToSetup: 'Back to Duel setup',
     connectionError: 'Unable to connect. Try again.',
     opponentWaiting: 'Waiting for a friend…',
     opponentLeft: 'Your friend left the room.',

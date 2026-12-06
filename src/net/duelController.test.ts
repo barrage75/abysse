@@ -12,6 +12,7 @@ import {
   isDuelMessage,
   type DuelMessage,
   type DuelPresence,
+  type DuelTransport,
 } from './duelTransport'
 
 class TestStorage implements DuelSessionStorage {
@@ -511,6 +512,34 @@ describe('Duel room setup and clock synchronization', () => {
     expect(controller.snapshot()).toMatchObject({ state: 'invalid', error: 'host-not-found' })
   })
 
+  it('preserves host-not-found when leaving an empty room reports a closed channel', async () => {
+    vi.useFakeTimers()
+    const bus = createMemoryBus()
+    const baseTransport = bus.transport('guest')
+    let onTransportError: ((error: Error) => void) | undefined
+    const transport = {
+      ...baseTransport,
+      onError(listener: (error: Error) => void) {
+        onTransportError = listener
+        return baseTransport.onError(listener)
+      },
+      async leave() {
+        await baseTransport.leave()
+        onTransportError?.(new Error('Channel closed'))
+      },
+    } as DuelTransport
+    const controller = createDuelController({
+      code: 'AB23',
+      player: player('guest', 'guest'),
+      transport,
+    })
+    await controller.start()
+
+    await flush(8000)
+
+    expect(controller.snapshot()).toMatchObject({ state: 'invalid', error: 'host-not-found' })
+  })
+
   it('reports when the host leaves a lobby and prevents a guest from starting alone', async () => {
     vi.useFakeTimers()
     const { host, guest } = await joinPair()
@@ -786,6 +815,132 @@ describe('Duel events, reconnects, and results', () => {
 
     expect(reloadedGuest.snapshot().ownReplay?.score).toBe(1)
     expect(host.snapshot().opponentScore).toBe(1)
+  })
+
+  it('does not call playerDuelConfig while a reloaded player awaits host config', async () => {
+    vi.useFakeTimers()
+    const bus = createMemoryBus({
+      latency: (_from, _to, message) => message?.type === 'config' ? 100 : 0,
+    })
+    const round = 'abysse-duel:AB23:1'
+    const startAt = Date.now() - 1000
+    const hostStorage = new TestStorage()
+    const guestStorage = new TestStorage()
+    for (const storage of [hostStorage, guestStorage]) {
+      storage.setItem('abysse-duel:AB23:round', '1')
+      storage.setItem(`${round}:players`, JSON.stringify(['host', 'guest']))
+      storage.setItem(`${round}:startAt`, String(startAt))
+    }
+    const host = createDuelController({
+      code: 'AB23',
+      player: player('host', 'host'),
+      transport: bus.transport('host'),
+      config,
+      storage: hostStorage,
+    })
+    const guest = createDuelController({
+      code: 'AB23',
+      player: player('guest', 'guest'),
+      transport: bus.transport('guest'),
+      storage: guestStorage,
+    })
+
+    try {
+      await host.start()
+      await guest.start()
+      await flush(0)
+
+      expect(guest.snapshot()).toMatchObject({
+        state: 'playing',
+        replaysByPlayer: {},
+      })
+      expect(guest.snapshot().config).toBeUndefined()
+    } finally {
+      await host.leave()
+      await guest.leave()
+    }
+  })
+
+  it('reaches results after a rematch, two guest reloads, and local expiry', async () => {
+    vi.useFakeTimers()
+    let delayReloadConfig = false
+    const bus = createMemoryBus({
+      latency: (from, to, message) => {
+        if (delayReloadConfig && to === 'guest' && message?.type === 'config') return 100
+        if (from === 'host' && to === 'guest' && message?.type === 'finish' && message.round === 1) return 60_000
+        return 0
+      },
+    })
+    const hostStorage = new TestStorage()
+    const guestStorage = new TestStorage()
+    const host = createDuelController({
+      code: 'AB23',
+      player: player('host', 'host'),
+      transport: bus.transport('host'),
+      config,
+      storage: hostStorage,
+    })
+    const guest = createDuelController({
+      code: 'AB23',
+      player: player('guest', 'guest'),
+      transport: bus.transport('guest'),
+      storage: guestStorage,
+    })
+    let firstReload: DuelControllerApi | undefined
+    let secondReload: DuelControllerApi | undefined
+
+    try {
+      await Promise.all([host.start(), guest.start()])
+      await flush(50)
+      await startPair(host, guest)
+      host.finish()
+      guest.finish()
+      await flush(0)
+      expect(host.snapshot().state).toBe('results')
+      expect(guest.snapshot().state).toBe('results')
+
+      host.requestRematch()
+      await flush(0)
+      host.setReady(true)
+      guest.setReady(true)
+      await flush(50)
+      expect(host.startGame()).toBe(true)
+      await flush(4010)
+
+      delayReloadConfig = true
+      await guest.leave()
+      firstReload = createDuelController({
+        code: 'AB23',
+        player: player('guest', 'guest'),
+        transport: bus.transport('guest'),
+        storage: guestStorage,
+      })
+      await firstReload.start()
+      await flush(0)
+      expect(firstReload.snapshot().state).toBe('playing')
+      await flush(100)
+
+      await firstReload.leave()
+      secondReload = createDuelController({
+        code: 'AB23',
+        player: player('guest', 'guest'),
+        transport: bus.transport('guest'),
+        storage: guestStorage,
+      })
+      await secondReload.start()
+      await flush(0)
+      expect(secondReload.snapshot().state).toBe('playing')
+      await flush(100)
+
+      await flush(35_000)
+      expect(host.snapshot().state).toBe('results')
+      expect(secondReload.snapshot().state).toBe('results')
+    } finally {
+      await host.leave()
+      await guest.leave()
+      await firstReload?.leave()
+      await secondReload?.leave()
+    }
   })
 
   it('allows a resumed player to continue after a malformed stored event is discarded', async () => {
