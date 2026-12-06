@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { emptyGameData, readGameData, saveGameRecord, writeGameData, type GameRecord, type StorageLike } from './storage'
+import { emptyGameData, readGameData, recordDuelResult, saveGameRecord, writeGameData, type GameRecord, type StorageLike } from './storage'
 import { MAX_LOG_ENTRIES, type QuestionLogEntry } from './log'
 
 function memoryStorage(initial: string | null = null): StorageLike & { value: string | null } {
@@ -107,5 +107,26 @@ describe('game log storage', () => {
     expect(persisted.history.slice(0, 20).every((record) => record.log?.length === 1)).toBe(true)
     expect(persisted.history[20]).not.toHaveProperty('log')
     expect(persisted.history[20].score).toBe(20)
+  })
+
+  it('sanitizes duel statistics and records results without adding solo games', () => {
+    const storage = memoryStorage(JSON.stringify({
+      ...emptyGameData(),
+      duelStats: { played: 5, wins: 2, losses: -1, ties: 1.5 },
+    }))
+    expect(readGameData(storage).duelStats).toEqual({ played: 5, wins: 2, losses: 0, ties: 0 })
+
+    const saved = recordDuelResult('win', storage)
+
+    expect(saved.duelStats).toEqual({ played: 6, wins: 3, losses: 0, ties: 0 })
+    expect(saved.history).toEqual([])
+    expect(saved.bestScores).toEqual({})
+    const legacy = { ...emptyGameData() } as Record<string, unknown>
+    delete legacy.duelStats
+    expect(readGameData(memoryStorage(JSON.stringify(legacy))).duelStats)
+      .toEqual({ played: 0, wins: 0, losses: 0, ties: 0 })
+
+    const solo = saveGameRecord(gameRecord(), memoryStorage())
+    expect(solo.data.duelStats).toEqual({ played: 0, wins: 0, losses: 0, ties: 0 })
   })
 })

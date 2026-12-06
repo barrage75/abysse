@@ -11,10 +11,30 @@ export interface LevelProgress {
   leveledUp: boolean
 }
 
+export interface ZenScoreState {
+  score: number
+  streak: number
+  bestStreak: number
+}
+
+export interface ZenAnswerScore extends ZenScoreState {
+  points: 1
+}
+
 export function scoreCorrectAnswer(seconds: number): AnswerScore {
   if (seconds < 3) return { points: 150, label: 'Éclair' }
   if (seconds < 6) return { points: 100, label: 'Rapide' }
   return { points: 50, label: 'Normal' }
+}
+
+export function scoreZenAnswer(state: ZenScoreState): ZenAnswerScore {
+  const streak = state.streak + 1
+  return {
+    points: 1,
+    score: state.score + 1,
+    streak,
+    bestStreak: Math.max(state.bestStreak, streak),
+  }
 }
 
 export function progressAfterCorrectAnswer(progress: LevelProgress): LevelProgress {

@@ -9,13 +9,17 @@ import { getLevel } from './game/levels'
 import { configFromLevel, nextLevelQuestion } from './game/questions'
 import { recordMissed, resolveSkipped } from './game/review'
 import { dateKey, mulberry32, type RandomSource } from './game/rng'
-import { adjustedScore, progressAfterCorrectAnswer, scoreCorrectAnswer } from './game/scoring'
+import { adjustedScore, progressAfterCorrectAnswer, scoreCorrectAnswer, scoreZenAnswer } from './game/scoring'
+import { createDuelController } from './net/duelController'
+import { duelRoomCode, newDuelSeed, type DuelConfig } from './game/duel'
+import type { DuelPresence, DuelTransport } from './net/duelTransport'
 import { readMotionEnabled, setMotionEnabled } from './game/motion'
 import { playSound, primeSound, readSoundEnabled, setSoundEnabled } from './game/sound'
 import {
   isDailyPlayed,
   bestNiveauxScore,
   readGameData,
+  recordDuelResult,
   saveGameRecord,
   unlockAchievements,
   type GameMode,
@@ -40,10 +44,11 @@ import { Succes } from './screens/Succes'
 import { ZenGame } from './screens/ZenGame'
 import { DailySetup, NiveauxSetup, ZenSetup } from './screens/Setup'
 import { Countdown } from './screens/Countdown'
+import { DuelRoom } from './screens/DuelRoom'
 import type { Fx, FxKind, GameResult, GameSession } from './screens/types'
 import './styles/theme.css'
 
-type Screen = 'home' | 'levels-setup' | 'daily-setup' | 'zen-setup' | 'countdown' | 'game' | 'results' | 'records' | 'achievements'
+type Screen = 'home' | 'levels-setup' | 'daily-setup' | 'zen-setup' | 'countdown' | 'game' | 'results' | 'records' | 'achievements' | 'duel' | 'duel-error'
 type LastSetup =
   | { mode: 'Niveaux'; startingLevel: number }
   | { mode: 'Chrono libre'; config: ZenConfig }
@@ -74,6 +79,7 @@ function App() {
   const [currentDate, setCurrentDate] = useState(() => dateKey(new Date()))
   const [pausedAt, setPausedAt] = useState<number | null>(null)
   const [countdownReturnScreen, setCountdownReturnScreen] = useState<Screen>('home')
+  const [duelController, setDuelController] = useState<ReturnType<typeof createDuelController> | null>(null)
   const dismissToast = useCallback(() => setToast([]), [])
   const rngRef = useRef<RandomSource>(Math.random)
   const finalizedRef = useRef(false)
@@ -86,6 +92,65 @@ function App() {
   const levelUpTimeoutRef = useRef<number | null>(null)
   const lastSetupRef = useRef<LastSetup | null>(null)
   const pendingGameRef = useRef<LastSetup | null>(null)
+  const duelQueryHandledRef = useRef(false)
+
+  const memoryDuelRequested = import.meta.env.DEV
+    && new URLSearchParams(window.location.search).get('duelTransport') === 'memory'
+  const hasDuelCredentials = Boolean(import.meta.env.VITE_SUPABASE_URL
+    && import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY)
+  const duelAvailable = hasDuelCredentials || memoryDuelRequested
+
+  const launchDuel = useCallback(async (code: string, role: 'host' | 'guest', config?: DuelConfig) => {
+    const normalizedCode = code.toUpperCase()
+    const playerKey = `abysse-duel-player:${normalizedCode}`
+    let playerId = sessionStorage.getItem(playerKey)
+    if (!playerId) {
+      playerId = crypto.randomUUID()
+      sessionStorage.setItem(playerKey, playerId)
+    }
+    sessionStorage.setItem(`abysse-duel:${normalizedCode}:role`, role)
+    if (role === 'host' && config) {
+      sessionStorage.setItem(`abysse-duel:${normalizedCode}:config`, JSON.stringify(config))
+    }
+    let transport: DuelTransport
+    if (import.meta.env.DEV && new URLSearchParams(window.location.search).get('duelTransport') === 'memory') {
+      const { createBroadcastTransport } = await import('./net/broadcastTransport')
+      transport = createBroadcastTransport(normalizedCode, playerId)
+    } else if (hasDuelCredentials) {
+      const { createSupabaseTransport } = await import('./net/supabaseTransport')
+      transport = await createSupabaseTransport({
+        code: normalizedCode,
+        playerId,
+        url: import.meta.env.VITE_SUPABASE_URL!,
+        publishableKey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY!,
+      })
+    } else {
+      setScreen('duel-error')
+      return
+    }
+    let name = 'Joueur'
+    try {
+      name = localStorage.getItem('abysse-duel-name') || name
+    } catch {
+      name = 'Joueur'
+    }
+    const presence: DuelPresence = {
+      id: playerId,
+      name: name.slice(0, 16),
+      role,
+      ready: false,
+      joinedAt: Date.now(),
+    }
+    const next = createDuelController({ code: normalizedCode, player: presence, transport, config })
+    setDuelController(next)
+    const query = new URLSearchParams()
+    query.set('duel', normalizedCode)
+    if (import.meta.env.DEV && new URLSearchParams(window.location.search).get('duelTransport') === 'memory') {
+      query.set('duelTransport', 'memory')
+    }
+    history.replaceState(null, '', `${location.pathname}?${query}`)
+    setScreen('duel')
+  }, [hasDuelCredentials])
 
   const dailyPlayed = isDailyPlayed(currentDate)
   const todayDailyScore = storedData.dailyResults.find((daily) => daily.date === currentDate)?.score
@@ -640,6 +705,7 @@ function App() {
       clearWrongClearTimeout()
       const now = Date.now()
       const elapsed = Math.max(0, now - session.questionStartedAt)
+      const scored = scoreZenAnswer(session)
       const next = nextZenQuestion(rngRef.current, session.operations ?? ['+'], {
         questionNumber: session.questionNumber,
         recent: session.zenRecent,
@@ -660,15 +726,15 @@ function App() {
         )),
         zenWrongAttemptsOnQuestion: 0,
         zenLastWrongAttempt: undefined,
-        score: session.score + 1,
+        score: scored.score,
         correct: session.correct + 1,
-        streak: session.streak + 1,
-        bestStreak: Math.max(session.bestStreak, session.streak + 1),
+        streak: scored.streak,
+        bestStreak: scored.bestStreak,
         questionStartedAt: now,
         totalResponseMs: session.totalResponseMs + elapsed,
         responseCount: session.responseCount + 1,
       })
-      triggerFx('correct', 1)
+      triggerFx('correct', scored.points)
       setAnswer('')
       wrongCurrentRef.current = ''
       return
@@ -811,6 +877,13 @@ function App() {
   }, [screen, result, replayHotkeyReady, startLevels, startZen])
 
   function returnHome() {
+    if (duelController) {
+      void duelController.leave()
+      setDuelController(null)
+    }
+    if (new URLSearchParams(window.location.search).has('duel')) {
+      history.replaceState(null, '', location.pathname)
+    }
     pausedAtRef.current = null
     setPausedAt(null)
     clearLevelUpTimeout()
@@ -822,6 +895,30 @@ function App() {
     setQuitConfirm(false)
     setCurrentDate(dateKey(new Date()))
     setStoredData(readGameData())
+  }
+
+  useEffect(() => {
+    if (duelQueryHandledRef.current) return
+    const query = new URLSearchParams(window.location.search)
+    const code = query.get('duel')
+    if (!code) return
+    duelQueryHandledRef.current = true
+    const key = `abysse-duel:${code.toUpperCase()}`
+    let role: 'host' | 'guest' = 'guest'
+    let config: DuelConfig | undefined
+    try {
+      role = sessionStorage.getItem(`${key}:role`) === 'host' ? 'host' : 'guest'
+      const stored = sessionStorage.getItem(`${key}:config`)
+      if (role === 'host' && stored) config = JSON.parse(stored) as DuelConfig
+    } catch {
+      role = 'guest'
+    }
+    void Promise.resolve().then(() => launchDuel(code, role, config))
+  }, [launchDuel])
+
+  function createDuel(config: ZenConfig) {
+    const code = duelRoomCode()
+    void launchDuel(code, 'host', { ...config, seed: newDuelSeed() })
   }
 
   function onBackspace(zen = false) {
@@ -893,7 +990,28 @@ function App() {
           onBack={returnHome}
         />
       )}
-      {showZenSetup && <ZenSetup onStart={startZen} onBack={returnHome} bestScores={storedData.bestScores} />}
+      {showZenSetup && (
+        <ZenSetup
+          onStart={startZen}
+          onDuel={createDuel}
+          duelAvailable={duelAvailable}
+          onBack={returnHome}
+          bestScores={storedData.bestScores}
+        />
+      )}
+      {screen === 'duel' && duelController && (
+        <DuelRoom
+          controller={duelController}
+          onHome={returnHome}
+          onResult={(outcome) => setStoredData(recordDuelResult(outcome))}
+        />
+      )}
+      {screen === 'duel-error' && (
+        <main className="page-shell duel-results">
+          <h1>{t.duel.unavailable}</h1>
+          <button className="button button-primary" onClick={returnHome}>{t.duel.home}</button>
+        </main>
+      )}
       {screen === 'game' && session?.mode === 'Chrono libre' && (
         <ZenGame
           session={session}
