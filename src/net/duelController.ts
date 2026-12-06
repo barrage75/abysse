@@ -463,8 +463,14 @@ class DuelController implements DuelControllerApi {
   }
 
   private handlePresence(players: DuelPresence[]): void {
-    const validPlayers = players.filter(isDuelPresence)
-    const sorted = validPlayers.sort((a, b) => a.joinedAt - b.joinedAt || a.id.localeCompare(b.id))
+    const playersById = new Map<string, DuelPresence>()
+    for (const player of players) {
+      if (!isDuelPresence(player)) continue
+      const existing = playersById.get(player.id)
+      if (!existing || player.joinedAt >= existing.joinedAt) playersById.set(player.id, player)
+    }
+    const sorted = [...playersById.values()]
+      .sort((a, b) => a.joinedAt - b.joinedAt || a.id.localeCompare(b.id))
     if (sorted.length > 6) {
       const accepted = sorted.slice(0, 6)
       if (!accepted.some((player) => player.id === this.playerId)) {

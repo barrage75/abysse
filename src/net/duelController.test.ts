@@ -196,6 +196,58 @@ describe('Duel room setup and clock synchronization', () => {
     expect(controllers[0].snapshot().players.map(({ slot }) => slot)).toEqual([0, 1, 2, 3, 4, 5])
   })
 
+  it('deduplicates presence metas before building player and ranking lists', async () => {
+    vi.useFakeTimers()
+    const bus = createMemoryBus()
+    const baseHostTransport = bus.transport('host')
+    const duplicatePresenceTransport: ReturnType<typeof bus.transport> = {
+      join: (presence) => baseHostTransport.join(presence),
+      send: (message) => baseHostTransport.send(message),
+      onMessage: (callback) => baseHostTransport.onMessage(callback),
+      onPresence: (callback) => baseHostTransport.onPresence((players) => {
+        const guest = players.find(({ id }) => id === 'guest')
+        callback(guest
+          ? [...players, { ...guest, name: 'Latest guest meta', joinedAt: guest.joinedAt + 1 }]
+          : players)
+      }),
+      onError: (callback) => baseHostTransport.onError(callback),
+      updatePresence: (presence) => baseHostTransport.updatePresence(presence),
+      leave: () => baseHostTransport.leave(),
+    }
+    const host = createDuelController({
+      code: 'AB23',
+      player: player('host', 'host', 1),
+      transport: duplicatePresenceTransport,
+      config,
+    })
+    const guest = createDuelController({
+      code: 'AB23',
+      player: player('guest', 'guest', 2),
+      transport: bus.transport('guest'),
+    })
+    await Promise.all([host.start(), guest.start()])
+    await flush(50)
+
+    expect(host.snapshot().players.map(({ id }) => id)).toEqual(['host', 'guest'])
+    expect(host.snapshot().players.find(({ id }) => id === 'guest')?.name).toBe('Latest guest meta')
+
+    host.setReady(true)
+    guest.setReady(true)
+    await flush(50)
+    expect(host.startGame()).toBe(true)
+    await flush()
+
+    for (const controller of [host, guest]) {
+      const snapshot = controller.snapshot()
+      const playerIds = snapshot.players.map(({ id }) => id)
+      const rankingIds = snapshot.ranking.map(({ player: ranked }) => ranked.id)
+      expect(new Set(playerIds).size).toBe(playerIds.length)
+      expect(new Set(snapshot.rankedPlayerIds).size).toBe(snapshot.rankedPlayerIds.length)
+      expect(new Set(rankingIds).size).toBe(rankingIds.length)
+      expect(rankingIds).toHaveLength(2)
+    }
+  })
+
   it('puts a mid-round joiner into the next lobby without adding them to the current roster', async () => {
     vi.useFakeTimers()
     const { bus, host, guest } = await joinPair()
