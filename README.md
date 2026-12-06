@@ -20,7 +20,7 @@ Jouer en ligne : <https://abysse-one.vercel.app>
   <img src="docs/media/time-attack.webp" alt="Réglage et partie en mode Chrono libre" width="720">
 </p>
 
-<p align="center"><a href="docs/media/demo.mp4">▶ Voir la vidéo de démo complète (40 s)</a></p>
+<p align="center"><a href="docs/media/demo.mp4">▶ Voir la vidéo de démo complète (45 s)</a></p>
 
 <table>
   <tr>
